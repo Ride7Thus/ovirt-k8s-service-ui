@@ -1,0 +1,184 @@
+// The fields of a node group, for its dialog and for the wizard of a cluster.
+import { ExpandableSection, FormGroup, FormSelect, FormSelectOption, FlexItem, TextInput } from '@patternfly/react-core';
+import { useState } from 'react';
+import {
+  checkLabels,
+  checkName,
+  checkScaling,
+  checkTaints,
+  checkUuid,
+  type NodeGroup,
+  type NodeGroupCreate,
+  type NodeGroupUpdate,
+  type Problem,
+  type Sizes,
+  type Taint,
+  type TaintRow,
+} from '@k8s-ui/shared';
+import { useEngine } from '../../app/data';
+import { problemText } from '../../app/format';
+import { fieldError, fieldHelp, ItemSelect, NumberField, TextField } from '../../components/fields';
+import { rowId, RowsEditor } from '../../components/RowsEditor';
+import { tagRows, TagsEditor, type TagRow } from '../../components/TagsEditor';
+import { useT, type T } from '../../i18n';
+
+export interface GroupForm {
+  name: string;
+  min: string;
+  desired: string;
+  max: string;
+  cpu: string;
+  memory: string;
+  disk: string;
+  labels: TagRow[];
+  taints: (TaintRow & { id: number })[];
+  /** '' for the one of the cluster */
+  ovirtCluster: string;
+  vnicProfile: string;
+}
+
+export function groupForm(g?: NodeGroup): GroupForm {
+  if (!g) return { name: 'default', min: '1', desired: '2', max: '5', cpu: '4', memory: '8', disk: '60', labels: [], taints: [], ovirtCluster: '', vnicProfile: '' };
+  return {
+    name: g.name,
+    min: String(g.scaling.min_size),
+    desired: String(g.scaling.desired_size),
+    max: String(g.scaling.max_size),
+    cpu: String(g.cpu),
+    memory: String(g.memory_gb),
+    disk: String(g.disk_size_gb),
+    labels: tagRows(g.labels),
+    taints: g.taints.map((x) => ({ id: rowId(), key: x.key, value: x.value ?? '', effect: x.effect })),
+    ovirtCluster: g.ovirt_cluster_id ?? '',
+    vnicProfile: g.vnic_profile_id ?? '',
+  };
+}
+
+const sizes = (f: GroupForm): Sizes => ({ min_size: Number(f.min), desired_size: Number(f.desired), max_size: Number(f.max) });
+
+/** The texts of what is wrong, by the field; empty when the group can be sent. */
+export function groupErrors(f: GroupForm, t: T, taken: string[] = []) {
+  const text = (p: Problem | undefined) => p && problemText(p, t);
+  const errors: Partial<Record<keyof GroupForm, string>> = {};
+  errors.name = text(checkName(f.name)) ?? (taken.includes(f.name) ? t('group.nameTaken') : undefined);
+  for (const k of ['min', 'desired'] as const) if (!f[k]) errors[k] = t('common.required');
+  for (const k of ['max', 'cpu', 'memory', 'disk'] as const) if (!(Number(f[k]) >= 1)) errors[k] = t('common.positive');
+  const scaling = checkScaling(sizes(f));
+  if (scaling && !errors.min && !errors.desired && !errors.max) errors[scaling.field === 'max_size' ? 'max' : 'desired'] = text(scaling.problem);
+  errors.labels = text(checkLabels(f.labels).problem);
+  errors.taints = text(checkTaints(f.taints).problem);
+  if (f.ovirtCluster) errors.ovirtCluster = text(checkUuid(f.ovirtCluster));
+  if (f.vnicProfile) errors.vnicProfile = text(checkUuid(f.vnicProfile));
+  return errors;
+}
+
+export const isValid = (errors: Partial<Record<string, string>>) => !Object.values(errors).some(Boolean);
+
+export function groupBody(f: GroupForm): NodeGroupCreate {
+  return {
+    name: f.name,
+    scaling: sizes(f),
+    cpu: Number(f.cpu),
+    memory_gb: Number(f.memory),
+    disk_size_gb: Number(f.disk),
+    labels: checkLabels(f.labels).values,
+    taints: checkTaints(f.taints).taints,
+    ovirt_cluster_id: f.ovirtCluster || null,
+    vnic_profile_id: f.vnicProfile || null,
+  };
+}
+
+const SIZE = ['cpu', 'memory_gb', 'disk_size_gb'] as const;
+
+/** Only what differs from the group: a size that stays must not replace the nodes. */
+export function groupChanges(f: GroupForm, g: NodeGroup): NodeGroupUpdate {
+  const b = groupBody(f);
+  const u: NodeGroupUpdate = {};
+  const scaling = Object.fromEntries(Object.entries(b.scaling).filter(([k, v]) => g.scaling[k as keyof Sizes] !== v));
+  if (Object.keys(scaling).length) u.scaling = scaling;
+  for (const k of SIZE) if (b[k] !== g[k]) u[k] = b[k];
+  const plain = (taints: Taint[] = []) => JSON.stringify(taints.map((x) => [x.key, x.value ?? '', x.effect]));
+  if (JSON.stringify(b.labels) !== JSON.stringify(g.labels)) u.labels = b.labels;
+  if (plain(b.taints) !== plain(g.taints)) u.taints = b.taints;
+  return u;
+}
+
+export const isResized = (u: NodeGroupUpdate) => SIZE.some((k) => u[k] !== undefined);
+
+const EFFECTS: Taint['effect'][] = ['NoSchedule', 'PreferNoSchedule', 'NoExecute'];
+
+export function GroupFields({ form: f, onChange, errors, existing }: { form: GroupForm; onChange: (f: GroupForm) => void; errors: ReturnType<typeof groupErrors>; existing?: boolean }) {
+  const { t } = useT();
+  const engine = useEngine();
+  const [advanced, setAdvanced] = useState(!!(f.ovirtCluster || f.vnicProfile));
+  const set = (patch: Partial<GroupForm>) => onChange({ ...f, ...patch });
+  const number = (k: 'min' | 'desired' | 'max' | 'cpu' | 'memory' | 'disk', help?: string) => (
+    <NumberField id={`group-${k}`} label={t(`group.${k}`)} value={f[k]} onChange={(v) => set({ [k]: v })} error={errors[k]} help={help} isRequired />
+  );
+  return (
+    <>
+      <TextField id="group-name" label={t('common.name')} value={f.name} onChange={(name) => set({ name })} error={errors.name} help={existing ? undefined : t('rule.name')} isRequired isDisabled={existing} />
+      {number('min')}
+      {number('desired')}
+      {number('max')}
+      {number('cpu')}
+      {number('memory')}
+      {number('disk', t('group.diskHelp'))}
+      <FormGroup label={t('group.labels')} role="group" fieldId="group-labels">
+        <TagsEditor id="group-labels" rows={f.labels} onChange={(labels) => set({ labels })} errorRow={checkLabels(f.labels).row} addLabel={t('pairs.addLabel')} />
+        {errors.labels ? fieldError(errors.labels, 'labels') : null}
+      </FormGroup>
+      <FormGroup label={t('group.taints')} role="group" fieldId="group-taints">
+        <RowsEditor
+          id="group-taints"
+          rows={f.taints}
+          onChange={(taints) => set({ taints })}
+          make={() => ({ key: '', value: '', effect: 'NoSchedule' as const })}
+          addLabel={t('pairs.addTaint')}
+          removeLabel={t('pairs.remove')}
+          render={(r, i, update) => (
+            <>
+              <FlexItem flex={{ default: 'flex_2' }}>
+                <TextInput id={`taint-key-${i}`} aria-label={t('pairs.key')} placeholder={t('pairs.key')} value={r.key} onChange={(_e, key) => update({ key })} validated={checkTaints(f.taints).row === i ? 'error' : 'default'} />
+              </FlexItem>
+              <FlexItem flex={{ default: 'flex_2' }}>
+                <TextInput id={`taint-value-${i}`} aria-label={t('pairs.value')} placeholder={t('pairs.value')} value={r.value} onChange={(_e, value) => update({ value })} />
+              </FlexItem>
+              <FlexItem flex={{ default: 'flex_1' }}>
+                <FormSelect id={`taint-effect-${i}`} aria-label={t('group.effect')} value={r.effect} onChange={(_e, v) => update({ effect: v as Taint['effect'] })}>
+                  {EFFECTS.map((e) => (
+                    <FormSelectOption key={e} value={e} label={e} />
+                  ))}
+                </FormSelect>
+              </FlexItem>
+            </>
+          )}
+        />
+        {errors.taints ? fieldError(errors.taints, 'taints') : fieldHelp(t('group.taintsHelp'))}
+      </FormGroup>
+      {!existing && (
+        <ExpandableSection toggleText={t('common.advanced')} isExpanded={advanced} onToggle={(_e, v) => setAdvanced(v)} data-testid="group-advanced" isIndented>
+          <div style={{ display: 'grid', gap: 10 }}>
+            <FormGroup label={t('cluster.ovirtCluster')} fieldId="group-ovirt-cluster">
+              <ItemSelect id="group-ovirt-cluster" value={f.ovirtCluster} onChange={(ovirtCluster) => set({ ovirtCluster })} items={engine.data?.clusters ?? []} available={engine.has('clusters')} loading={engine.isLoading} empty={t('group.asCluster')} />
+              {errors.ovirtCluster ? fieldError(errors.ovirtCluster, 'ovirt-cluster') : null}
+            </FormGroup>
+            <FormGroup label={t('cluster.vnicProfile')} fieldId="group-vnic">
+              <ItemSelect
+                id="group-vnic"
+                value={f.vnicProfile}
+                onChange={(vnicProfile) => set({ vnicProfile })}
+                items={engine.data?.vnicProfiles ?? []}
+                available={engine.has('vnicProfiles')}
+                loading={engine.isLoading}
+                empty={t('group.asCluster')}
+                label={(p) => (p.network ? `${p.name} (${p.network})` : p.name)}
+              />
+              {errors.vnicProfile ? fieldError(errors.vnicProfile, 'vnic') : fieldHelp(t('group.vnicHelp'))}
+            </FormGroup>
+          </div>
+        </ExpandableSection>
+      )}
+    </>
+  );
+}

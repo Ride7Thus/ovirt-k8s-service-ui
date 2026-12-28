@@ -1,0 +1,19 @@
+{
+  "name": "@k8s-ui/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "gen": "openapi-typescript ../../contracts/ovks-v1.yaml --default-non-nullable false -o src/gen/ovks.d.ts"
+  },
+  "dependencies": {
+    "openapi-fetch": "^0.17.0",
+    "openapi-typescript-helpers": "*"
+  },
+  "devDependencies": {
+    "openapi-typescript": "^7.13.0"
+  }
+}

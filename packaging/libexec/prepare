@@ -1,0 +1,149 @@
+#!/usr/bin/python3 -I
+# ovirt-k8s-service-ui-prepare.service, before every start of ovirt-k8s-service-ui:
+# writes /run/ovirt-k8s-service-ui/auto.env from what is found on the engine host
+# and copies the certificate authorities next to it (the directory is mounted
+# read-only into the container as /config):
+#
+#   OVKS_URL    http://127.0.0.1:<[API] port> of ovirt-k8s-service
+#   ENGINE_URL  [ENGINE] url of ovirt-k8s-service, otherwise
+#               https://<ENGINE_FQDN>[:port]/ovirt-engine (engine.conf.d)
+#   PROVIDER_KEYSTONE_URL
+#               [PROVIDER_OVN] keystone-url of ovirt-k8s-service, when it is set
+#
+# The configuration of ovirt-k8s-service is read from the files the service
+# reads, in its order: /run/ovirt-k8s-service/auto.conf,
+# /etc/ovirt-k8s-service/ovirt-k8s-service.conf, conf.d/*.conf.
+# /etc/ovirt-k8s-service-ui/ui.env overrides every value.
+import configparser
+import glob
+import os
+import re
+import sys
+
+BACKEND_AUTO_CONF = os.environ.get('K8S_UI_BACKEND_AUTO_CONF', '/run/ovirt-k8s-service/auto.conf')
+BACKEND_DIR = os.environ.get('K8S_UI_BACKEND_DIR', '/etc/ovirt-k8s-service')
+ENGINE_CONF_D = os.environ.get('K8S_UI_ENGINE_CONF_D', '/etc/ovirt-engine/engine.conf.d')
+ENGINE_PKI = os.environ.get('K8S_UI_ENGINE_PKI', '/etc/pki/ovirt-engine')
+OUT_DIR = os.environ.get('K8S_UI_RUN_DIR', '/run/ovirt-k8s-service-ui')
+BFF_PORT = '8095'
+
+
+def warn(text):
+    print(f'warning: {text}', file=sys.stderr)
+
+
+def backend_config():
+    """the configuration of ovirt-k8s-service, later files win"""
+    parser = configparser.ConfigParser(interpolation=None, strict=False)
+    files = [BACKEND_AUTO_CONF, os.path.join(BACKEND_DIR, 'ovirt-k8s-service.conf')]
+    files += sorted(glob.glob(os.path.join(BACKEND_DIR, 'conf.d', '*.conf')))
+    for name in files:
+        try:
+            with open(name, encoding='utf-8') as f:
+                parser.read_file(f)
+        except FileNotFoundError:
+            continue
+        except (OSError, UnicodeDecodeError, configparser.Error) as e:
+            # not the message: it quotes the line, which may hold a password
+            warn(f'{name} is skipped: {type(e).__name__}')
+    return parser
+
+
+def option(parser, section, key, default=''):
+    """a value of the configuration; an empty one is the default"""
+    return parser.get(section, key, fallback='').strip() or default
+
+
+def backend_url(parser):
+    host = option(parser, 'API', 'host', '127.0.0.1')
+    port = option(parser, 'API', 'port', '8096')
+    if host in ('0.0.0.0', '::', '[::]'):
+        host = '127.0.0.1'
+    if ':' in host and not host.startswith('['):
+        host = f'[{host}]'
+    return f'http://{host}:{port}'
+
+
+def engine_settings():
+    """KEY=value of engine.conf.d/*.conf, later files win (as the engine reads them)"""
+    values = {}
+    for name in sorted(glob.glob(os.path.join(ENGINE_CONF_D, '*.conf'))):
+        try:
+            with open(name, encoding='utf-8') as f:
+                for line in f:
+                    match = re.match(r'^\s*(\w+)=("?)(.*)\2\s*$', line)
+                    if match:
+                        values[match.group(1)] = match.group(3)
+        except (OSError, UnicodeDecodeError) as e:
+            warn(f'{name} is skipped: {type(e).__name__}')
+    return values
+
+
+def engine_url(settings):
+    fqdn = settings.get('ENGINE_FQDN')
+    if not fqdn:
+        return ''
+    if settings.get('ENGINE_PROXY_ENABLED', 'false').lower() == 'true':
+        port = settings.get('ENGINE_PROXY_HTTPS_PORT', '443')
+    else:
+        port = settings.get('ENGINE_HTTPS_PORT', '443')
+    authority = fqdn if port in ('', '443') else f'{fqdn}:{port}'
+    return f'https://{authority}/ovirt-engine'
+
+
+def authorities():
+    """the CA of the engine and the one of its Apache: they differ when the
+    administrator replaced the certificate of the Apache"""
+    found = []
+    for name in ('ca.pem', 'apache-ca.pem'):
+        path = os.path.join(ENGINE_PKI, name)
+        try:
+            with open(path, encoding='utf-8') as f:
+                text = f.read().strip()
+        except (OSError, UnicodeDecodeError):
+            warn(f'no {path}')
+            continue
+        if text and text not in found:
+            found.append(text)
+    if not found:
+        warn('TLS uses the certificate authorities of the image')
+    return ''.join(f'{text}\n' for text in found)
+
+
+def put(name, text):
+    """replaces a file of OUT_DIR at once"""
+    tmp = os.path.join(OUT_DIR, f'.{name}')
+    with open(tmp, 'w', encoding='utf-8') as f:
+        f.write(text)
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, os.path.join(OUT_DIR, name))
+
+
+def main():
+    backend = backend_config()
+    url = option(backend, 'ENGINE', 'url') or engine_url(engine_settings())
+    if not url:
+        warn(f'no [ENGINE] url in {BACKEND_DIR} and no ENGINE_FQDN in {ENGINE_CONF_D}: the dialogs '
+             'take IDs instead of names; set ENGINE_URL in /etc/ovirt-k8s-service-ui/ui.env')
+    env = {
+        'BFF_HOST': '127.0.0.1',
+        'BFF_PORT': BFF_PORT,
+        'OVKS_URL': backend_url(backend),
+        'ENGINE_URL': url,
+    }
+    # not set: the BFF takes https://<host of ENGINE_URL>:35357/v2.0
+    keystone = option(backend, 'PROVIDER_OVN', 'keystone-url')
+    if keystone:
+        env['PROVIDER_KEYSTONE_URL'] = keystone
+
+    os.makedirs(OUT_DIR, mode=0o755, exist_ok=True)
+    os.chmod(OUT_DIR, 0o755)
+    put('auto.env', '# generated by /usr/libexec/ovirt-k8s-service-ui/prepare at every start, do not edit;\n'
+                    '# /etc/ovirt-k8s-service-ui/ui.env overrides it\n'
+                    + ''.join(f'{key}={value}\n' for key, value in env.items()))
+    put('ca.pem', authorities())
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

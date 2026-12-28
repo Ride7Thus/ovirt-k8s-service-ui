@@ -1,0 +1,237 @@
+// What a session starts with. `default` has a cluster in every status, with
+// problems and without, a DEGRADED node group and a node of every kind.
+import type { Cluster, ClusterStep, HealthIssue, Node, NodeGroup } from '@k8s-ui/shared';
+import { NOW, STEPS, type Session } from './state';
+
+export const SCENARIOS = ['default', 'empty', 'no-versions', 'old-autoscaling', 'unavailable'] as const;
+export type Scenario = (typeof SCENARIOS)[number];
+
+/** Seconds before NOW. */
+const ago = (minutes: number) => new Date(Date.parse(NOW) - minutes * 60_000).toISOString().replace('.000Z', 'Z');
+const DAY = 24 * 60;
+
+/** Ids of the seed: the kind and the number are in them. */
+const uuid = (kind: number, n: number) => `${String(kind).padStart(8, '0')}-0000-4000-8000-${String(n).padStart(12, '0')}`;
+
+export const IDS = {
+  template: (n: number) => uuid(1, n),
+  ovirtCluster: (n: number) => uuid(2, n),
+  engineNetwork: (n: number) => uuid(3, n),
+  profile: (n: number) => uuid(4, n),
+  network: (n: number) => uuid(5, n),
+  subnet: (n: number) => uuid(6, n),
+  router: (n: number) => uuid(7, n),
+  cluster: (n: number) => uuid(8, n),
+  group: (n: number) => uuid(9, n),
+  vm: (n: number) => uuid(10, n),
+  other: (n: number) => uuid(11, n),
+};
+
+const CA = Buffer.from('-----BEGIN CERTIFICATE-----\nMIIBmockCertificateOfTheClusterNotARealOne\n-----END CERTIFICATE-----\n').toString('base64');
+const SSH_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f admin@example';
+
+function engineAndProvider(s: Session) {
+  s.engine.clusters.push({ id: IDS.ovirtCluster(1), name: 'Default' }, { id: IDS.ovirtCluster(2), name: 'Edge' });
+  const nets = ['k8s-nodes', 'k8s-vip', 'lab', 'isolated', 'inside', 'ovirtmgmt'];
+  nets.forEach((name, i) => {
+    s.engine.networks.push({ id: IDS.engineNetwork(i + 1), name });
+    s.engine.vnicProfiles.push({ id: IDS.profile(i + 1), name, network: name });
+  });
+  s.engine.vnicProfiles.push({ id: IDS.profile(9), name: 'k8s-nodes-limited', network: 'k8s-nodes' });
+  s.engine.templates.push(
+    { id: IDS.template(1), name: 'ovks-node-1.37.4-4f88f420', cluster: 'Default', status: 'ok' },
+    { id: IDS.template(2), name: 'ovks-node-1.36.8-91c2ab07', cluster: 'Default', status: 'ok' },
+    { id: IDS.template(3), name: 'ovks-node-1.35.12-0b7de511', cluster: 'Default', status: 'ok' },
+    { id: IDS.template(4), name: 'ovks-node-1.38.0-77ad0e92', cluster: 'Default', status: 'ok' },
+    { id: IDS.template(5), name: 'web-template', cluster: 'Edge', status: 'ok', versionNumber: 2 },
+    { id: IDS.template(6), name: 'being-made', cluster: 'Edge', status: 'locked' },
+  );
+  const p = s.provider;
+  p.networks.push(
+    { id: IDS.network(1), name: 'k8s-nodes' },
+    { id: IDS.network(2), name: 'k8s-vip' },
+    { id: IDS.network(3), name: 'lab' },
+    { id: IDS.network(4), name: 'isolated' },
+    { id: IDS.network(5), name: 'inside' },
+    { id: IDS.network(6), name: 'internet', physical: 'public' },
+    { id: IDS.network(7), name: 'office', physical: 'office' },
+  );
+  const subnet = (n: number, name: string, network: number, cidr: string) => p.subnets.push({ id: IDS.subnet(n), name, network_id: IDS.network(network), cidr });
+  subnet(1, 'k8s-nodes-v4', 1, '10.0.0.0/24');
+  subnet(2, 'k8s-vip-v4', 2, '10.0.1.0/24');
+  subnet(3, 'lab-v4', 3, '172.16.5.0/24');
+  subnet(4, 'isolated-v4', 4, '10.0.9.0/24');
+  subnet(5, 'inside-v4', 5, '10.0.8.0/24');
+  subnet(6, 'internet-v4', 6, '203.0.113.0/24');
+  subnet(7, 'office-v4', 7, '198.51.100.0/24');
+  p.routers.push(
+    { id: IDS.router(1), name: 'r-main', external: IDS.network(6), subnets: [IDS.subnet(1), IDS.subnet(2)] },
+    { id: IDS.router(2), name: 'r-lab', external: IDS.network(7), subnets: [IDS.subnet(3)] },
+    { id: IDS.router(3), name: 'r-inside', subnets: [IDS.subnet(5)] },
+  );
+}
+
+/** The steps up to one that runs or has failed; all of them without it. */
+function progress(created: number, at?: { step: ClusterStep['step']; state: 'Running' | 'Failed'; message: string | null; ended?: number }): ClusterStep[] {
+  const stop = at ? STEPS.indexOf(at.step) : STEPS.length;
+  return STEPS.map((step, i) => {
+    const started = ago(created - i * 0.5);
+    if (i < stop) return { step, state: step === 'ControlPlaneJoin' ? 'Skipped' : 'Done', started_at: started, finished_at: ago(created - i * 0.5 - 0.4), message: null };
+    if (i === stop) return { step, state: at!.state, started_at: started, finished_at: at!.ended === undefined ? null : ago(at!.ended), message: at!.message };
+    return { step, state: 'Pending', started_at: null, finished_at: null, message: null };
+  });
+}
+
+function addCluster(s: Session, n: number, name: string, status: Cluster['status'], created: number, o: Partial<Cluster> = {}) {
+  const version = o.kubernetes_version ?? '1.37';
+  const c: Omit<Cluster, 'summary'> = {
+    id: IDS.cluster(n),
+    name,
+    status,
+    status_reason: null,
+    kubernetes_version: version,
+    platform_version: s.versions.get(version)?.patch ?? null,
+    endpoint: `https://203.0.113.${10 + n}:6443`,
+    certificate_authority_data: CA,
+    control_plane: { replicas: 1, cpu: 2, memory_gb: 4, disk_size_gb: 40 },
+    network: {
+      vnic_profile_id: IDS.profile(1),
+      subnet_id: IDS.subnet(1),
+      vip_subnet_id: null,
+      external_network_id: IDS.network(6),
+      pod_cidr: '10.244.0.0/16',
+      service_cidr: '10.96.0.0/12',
+    },
+    ovirt_cluster_id: null,
+    ssh_authorized_keys: [],
+    deletion_protection: false,
+    tags: {},
+    health: { issues: [] },
+    progress: progress(created),
+    resources: { autoscaling_group_id: IDS.other(n * 10 + 1), load_balancer_id: IDS.other(n * 10 + 2), floating_ip_id: IDS.other(n * 10 + 3) },
+    created_at: ago(created),
+    updated_at: ago(Math.max(created - 10, 1)),
+    ...o,
+  };
+  s.clusters.set(c.id, c);
+  s.event(c.id, 'ClusterCreated', 'The creation of the cluster was asked for', { user: true, time: c.created_at });
+  return c;
+}
+
+function addGroup(s: Session, n: number, cluster: { id: string }, name: string, created: number, scaling: [number, number, number], o: Partial<NodeGroup> = {}) {
+  const g: Omit<NodeGroup, 'nodes_ready'> = {
+    id: IDS.group(n),
+    cluster_id: cluster.id,
+    name,
+    status: 'ACTIVE',
+    status_reason: null,
+    scaling: { min_size: scaling[0], desired_size: scaling[1], max_size: scaling[2] },
+    cpu: 4,
+    memory_gb: 8,
+    disk_size_gb: 60,
+    labels: {},
+    taints: [],
+    ovirt_cluster_id: null,
+    vnic_profile_id: null,
+    autoscaling_group_id: IDS.other(500 + n),
+    created_at: ago(created),
+    updated_at: ago(created),
+    ...o,
+  };
+  s.groups.set(g.id, g);
+  s.event(cluster.id, 'NodeGroupCreated', `The creation of the node group ${name} was asked for`, { user: true, resource: g.id, time: g.created_at });
+  return g;
+}
+
+function clusters(s: Session) {
+  let vm = 0;
+  type C = ReturnType<typeof addCluster>;
+  type G = ReturnType<typeof addGroup> | null;
+  const node = (c: C, g: G, created: number, o: Partial<Node> = {}) => {
+    const n = ++vm;
+    return s.addNode(c, g, { vm_id: IDS.vm(n), name: `ovks-${c.name}-${g?.name ?? 'cp'}-${(0xa3f100 + n * 37).toString(16)}`, internal_ip: `10.0.0.${20 + n}`, created_at: ago(created), ...o });
+  };
+  const starting: Partial<Node> = { kubernetes_ready: false, kubelet_version: null, lifecycle_state: 'Pending:Wait' };
+  const issue = (code: HealthIssue['code'], message: string, ...resource_ids: string[]): HealthIssue => ({ code, message, resource_ids });
+
+  const prod = addCluster(s, 1, 'prod', 'ACTIVE', 21 * DAY, {
+    deletion_protection: true,
+    tags: { env: 'production', owner: 'platform' },
+    ssh_authorized_keys: [SSH_KEY],
+    network: { vnic_profile_id: IDS.profile(1), subnet_id: IDS.subnet(1), vip_subnet_id: IDS.subnet(2), external_network_id: IDS.network(6), pod_cidr: '10.244.0.0/16', service_cidr: '10.96.0.0/12' },
+    control_plane: { replicas: 1, cpu: 4, memory_gb: 8, disk_size_gb: 60 },
+    ovirt_cluster_id: IDS.ovirtCluster(1),
+  });
+  s.event(prod.id, 'ClusterActive', 'The cluster is ready to use', { time: ago(21 * DAY - 12) });
+  const general = addGroup(s, 1, prod, 'general', 21 * DAY - 15, [2, 3, 6], { labels: { pool: 'general' } });
+  const db = addGroup(s, 2, prod, 'db', 9 * DAY, [1, 2, 3], {
+    status: 'DEGRADED',
+    status_reason: 'Fewer nodes than desired are ready: 2',
+    cpu: 8,
+    memory_gb: 32,
+    disk_size_gb: 200,
+    labels: { pool: 'db', 'topology.kubernetes.io/zone': 'rack-a' },
+    taints: [{ key: 'dedicated', value: 'db', effect: 'NoSchedule' }],
+    vnic_profile_id: IDS.profile(9),
+  });
+  node(prod, null, 21 * DAY - 2);
+  for (let i = 0; i < 3; i++) node(prod, general, 21 * DAY - 16 - i);
+  node(prod, db, 9 * DAY - 3);
+  const rejected = node(prod, db, 38, { ...starting, bootstrap_state: 'Rejected', bootstrap_message: 'The configuration of the node was asked for with two different keys' });
+  prod.health.issues = [
+    issue('NodeIdentityRejected', `The configuration of the node ${rejected.name} was asked for with two different keys. Someone else may have the token of the VM`, rejected.vm_id),
+    issue('LoadBalancerError', 'ovirt-provider-ovn reports the load balancer as DEGRADED', prod.resources.load_balancer_id!),
+  ];
+  s.event(prod.id, 'NodeIdentityRejected', prod.health.issues[0].message, { warning: true, resource: rejected.vm_id, time: ago(37) });
+  s.event(prod.id, 'NodeGroupDegraded', 'db: Fewer nodes than desired are ready: 2', { warning: true, time: ago(8) });
+  s.event(prod.id, 'KubeconfigIssued', 'A kubeconfig was issued, valid until 2026-12-29T10:30:00Z', { user: true, time: ago(90) });
+
+  const staging = addCluster(s, 2, 'staging', 'ACTIVE', 60 * DAY, { kubernetes_version: '1.35' });
+  const workers = addGroup(s, 3, staging, 'workers', 60 * DAY - 5, [1, 2, 4]);
+  node(staging, null, 60 * DAY - 2);
+  for (let i = 0; i < 2; i++) node(staging, workers, 60 * DAY - 20 - i);
+
+  const billing = addCluster(s, 3, 'billing', 'UPDATING', 40 * DAY, { kubernetes_version: '1.36' });
+  billing.health.issues = [issue('CertificateExpiring', 'The certificate of the Kubernetes API is valid until 2027-01-10', billing.id)];
+  const spare = addGroup(s, 4, billing, 'workers', 40 * DAY - 5, [0, 1, 2], { status: 'UPDATING' });
+  node(billing, null, 40 * DAY - 2);
+  node(billing, spare, 40 * DAY - 8);
+
+  const dev = addCluster(s, 4, 'dev', 'CREATING', 42, {
+    platform_version: null,
+    progress: progress(42, { step: 'ControlPlaneInit', state: 'Running', message: 'The first control plane node has not reported yet' }),
+  });
+  addGroup(s, 5, dev, 'workers', 41, [1, 2, 3], { status: 'CREATING', status_reason: 'The API of the cluster is not up yet', autoscaling_group_id: null });
+  node(dev, null, 39, { ...starting, bootstrap_state: 'Running', bootstrap_message: 'kubeadm init' });
+
+  const failure = 'It took too long: kubeadm init failed: the image registry.k8s.io/kube-apiserver:v1.37.4 is not on the node';
+  const lab = addCluster(s, 5, 'lab', 'FAILED', 3 * DAY, {
+    platform_version: null,
+    status_reason: `ControlPlaneInit: ${failure}`,
+    network: { ...prod.network, vnic_profile_id: IDS.profile(3), subnet_id: IDS.subnet(3), vip_subnet_id: null, external_network_id: IDS.network(7) },
+    progress: progress(3 * DAY, { step: 'ControlPlaneInit', state: 'Failed', message: failure, ended: 3 * DAY - 78 }),
+  });
+  const failed = node(lab, null, 3 * DAY - 3, { ...starting, bootstrap_state: 'Failed', bootstrap_message: 'kubeadm init failed: the image registry.k8s.io/kube-apiserver:v1.37.4 is not on the node' });
+  s.event(lab.id, 'NodeBootstrapFailed', `${failed.name}: ${failed.bootstrap_message}`, { warning: true, resource: failed.vm_id, time: ago(3 * DAY - 9) });
+  s.event(lab.id, 'ClusterFailed', lab.status_reason!, { warning: true, time: ago(3 * DAY - 78) });
+
+  const demo = addCluster(s, 6, 'demo', 'DELETING', 5 * DAY);
+  node(demo, null, 5 * DAY - 2, { lifecycle_state: 'Terminating:Wait', kubernetes_ready: false });
+  s.event(demo.id, 'ClusterDeleting', 'The deletion of the cluster was asked for', { user: true, time: ago(3) });
+}
+
+export function seed(s: Session, scenario: string) {
+  engineAndProvider(s);
+  if (scenario !== 'no-versions') {
+    s.versions.set('1.37', { version: '1.37', patch: '1.37.4', template_id: IDS.template(1), status: 'available' });
+    s.versions.set('1.36', { version: '1.36', patch: '1.36.8', template_id: IDS.template(2), status: 'available' });
+    s.versions.set('1.35', { version: '1.35', patch: '1.35.12', template_id: IDS.template(3), status: 'deprecated' });
+  }
+  const [autoscaling, provider] = s.info.dependencies;
+  if (scenario === 'old-autoscaling') Object.assign(autoscaling, { state: 'TooOld', version: '2.0.0', message: 'ovirt-autoscaling 2.0.0 is too old: 2.1.0 or later is needed' });
+  if (scenario === 'unavailable') {
+    Object.assign(provider, { state: 'Unavailable', message: 'ovirt-provider-ovn does not answer: connection refused' });
+    s.info.controller.healthy = false;
+  }
+  if (scenario !== 'empty' && scenario !== 'no-versions') clusters(s);
+}

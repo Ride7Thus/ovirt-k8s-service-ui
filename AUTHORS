@@ -1,0 +1,16 @@
+         ovirt-k8s-service-ui Author Credits
+         ===================================
+
+The ovirt-k8s-service-ui project current primary maintainers with commit
+access are:
+
+   Ride7Thus
+
+Parts of the code were written with Claude (Anthropic), as the
+Co-Authored-By lines of the commits record.
+
+The structure of the UI, the WebAdmin plugin and the packaging follow
+ovirt-autoscaling-gui and ovirt-provider-ovn-ui-plugin by the same
+maintainers.
+
+   [....send patches to get your name here....]

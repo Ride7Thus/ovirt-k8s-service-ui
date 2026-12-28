@@ -1,0 +1,50 @@
+# Production image of the Kubernetes UI: the SPA and the BFF (one bundled file).
+# Runs on the engine host as the unit ovirt-k8s-service-ui (podman or docker).
+
+# ---- build
+# on the platform of the builder: its output (the SPA and the bundled BFF) is plain
+# JavaScript, so an image for another platform (PLATFORM=linux/amd64 on arm64) needs
+# no emulation (the runtime stage runs nothing)
+FROM --platform=$BUILDPLATFORM docker.io/library/node:22-bookworm AS build
+WORKDIR /src
+COPY package.json package-lock.json ./
+COPY packages/shared/package.json packages/shared/
+COPY packages/mock-backend/package.json packages/mock-backend/
+COPY packages/bff/package.json packages/bff/
+COPY packages/ui/package.json packages/ui/
+RUN npm ci --no-audit --no-fund
+COPY tsconfig.base.json ./
+COPY contracts contracts
+COPY packages packages
+ARG APP_VERSION=0.0.0
+RUN npm -w @k8s-ui/ui run build && npm -w @k8s-ui/bff run build
+
+# ---- runtime
+FROM registry.access.redhat.com/ubi9/nodejs-22-minimal:latest
+ARG APP_VERSION=0.0.0
+# commit (-dirty with uncommitted changes) and UTC build date, shown in Service info
+ARG APP_COMMIT=unknown
+ARG APP_BUILD_DATE=
+LABEL name="ovirt-k8s-service-ui" \
+      version="${APP_VERSION}" \
+      org.opencontainers.image.revision="${APP_COMMIT}" \
+      org.opencontainers.image.created="${APP_BUILD_DATE}" \
+      summary="Web UI for ovirt-k8s-service (oVirt WebAdmin: Compute -> Kubernetes)" \
+      org.opencontainers.image.source="https://github.com/Ride7Thus/ovirt-k8s-service-ui" \
+      org.opencontainers.image.licenses="GPL-2.0-or-later"
+COPY LICENSE /licenses/LICENSE
+WORKDIR /opt/ovirt-k8s-service-ui
+COPY --from=build /src/packages/bff/dist/server.js ./server.js
+COPY --from=build /src/packages/ui/dist ./static
+ENV NODE_ENV=production \
+    APP_VERSION=${APP_VERSION} \
+    APP_COMMIT=${APP_COMMIT} \
+    APP_BUILD_DATE=${APP_BUILD_DATE} \
+    STATIC_DIR=/opt/ovirt-k8s-service-ui/static \
+    BFF_HOST=0.0.0.0 \
+    BFF_PORT=8095
+USER 1001
+EXPOSE 8095
+HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
+  CMD curl -fsS "http://127.0.0.1:${BFF_PORT}/healthz" || exit 1
+CMD ["node", "server.js"]

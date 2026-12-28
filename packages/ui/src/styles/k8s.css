@@ -1,0 +1,71 @@
+/*
+ * What this UI has on top of ovirt-theme.css, which is the same as in
+ * ovirt-autoscaling-ui but for the prefix of the classes. Only its variables.
+ */
+
+/* why something is in its state, below the label */
+.k8s-reason {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--ovirt-muted);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* the steps of the creation of a cluster */
+.k8s-steps {
+  background: #fff;
+  border: 1px solid var(--ovirt-border);
+  padding: 12px 16px;
+}
+.k8s-steps h2 {
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.k8s-step {
+  display: grid;
+  grid-template-columns: 18px 230px 100px 1fr;
+  gap: 8px;
+  padding: 3px 0;
+}
+.k8s-step-Pending,
+.k8s-step-Skipped {
+  color: var(--ovirt-muted);
+}
+.k8s-step-Running .k8s-step-name,
+.k8s-step-Failed .k8s-step-name {
+  font-weight: 600;
+}
+.k8s-step-text {
+  overflow-wrap: anywhere;
+}
+
+/* a list to choose one of, in the wizard */
+.k8s-choices {
+  display: grid;
+  gap: 6px;
+  max-height: 180px;
+  overflow: auto;
+  padding: 6px 10px;
+  background: #fff;
+  border: 1px solid var(--ovirt-border);
+}
+
+/* the parameters or the JSON of the review */
+.k8s-review-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+/* an id in a list stays on one line */
+.k8s-table .pf-v5-c-clipboard-copy__text {
+  white-space: nowrap;
+}
+
+/* the last field of a dialog does not touch the line above the buttons */
+.pf-v5-c-modal-box__body > :last-child {
+  margin-bottom: 8px;
+}

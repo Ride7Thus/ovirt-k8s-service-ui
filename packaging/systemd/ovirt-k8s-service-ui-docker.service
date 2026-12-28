@@ -1,0 +1,37 @@
+# ovirt-k8s-service-ui with docker (package ovirt-k8s-service-ui-plugin-docker),
+# installed as /usr/lib/systemd/system/ovirt-k8s-service-ui.service. The same
+# container as the quadlet unit of the -podman package: host network, BFF on
+# 127.0.0.1:8095, read-only root, no capabilities, user 1001; the image is
+# never pulled. It is set by IMAGE= in /etc/ovirt-k8s-service-ui/ui.env.
+[Unit]
+Description=oVirt Kubernetes UI (web UI of ovirt-k8s-service), docker
+Documentation=https://github.com/Ride7Thus/ovirt-k8s-service-ui
+Wants=network-online.target
+After=network-online.target docker.service ovirt-k8s-service.service
+Requires=docker.service
+# writes /run/ovirt-k8s-service-ui/auto.env before the env files are read
+Requires=ovirt-k8s-service-ui-prepare.service
+After=ovirt-k8s-service-ui-prepare.service
+
+[Service]
+Environment=IMAGE=@IMAGE@
+EnvironmentFile=-/etc/ovirt-k8s-service-ui/ui.env
+ExecStartPre=-/usr/bin/docker rm -f ovirt-k8s-service-ui
+ExecStart=/usr/bin/docker run --rm --name ovirt-k8s-service-ui --pull never \
+    --network host \
+    --env-file /run/ovirt-k8s-service-ui/auto.env \
+    --env-file /etc/ovirt-k8s-service-ui/ui.env \
+    --env CA_FILE=/config/ca.pem \
+    --volume /run/ovirt-k8s-service-ui:/config:ro,Z \
+    --user 1001 --read-only --tmpfs /tmp \
+    --security-opt no-new-privileges --cap-drop ALL \
+    --health-cmd "curl -fsS http://127.0.0.1:8095/healthz" \
+    --health-interval 30s --health-start-period 20s \
+    ${IMAGE}
+ExecStop=/usr/bin/docker stop -t 10 ovirt-k8s-service-ui
+Restart=always
+RestartSec=5
+TimeoutStartSec=600
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,13 @@
+{
+  "name": "KubernetesPlugin",
+  "url": "plugin/KubernetesPlugin/plugin.html",
+  "resourcePath": "kubernetes-resources",
+  "lazyLoad": false,
+  "config": {
+    "uiUrl": "/ovirt-k8s-service-ui/?embedded=1",
+    "menuContainerId": "compute",
+    "menuLabel": "Kubernetes",
+    "menuPriority": 1000,
+    "allowedMessageOrigins": []
+  }
+}

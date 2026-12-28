@@ -1,0 +1,20 @@
+{
+  "name": "@k8s-ui/mock-backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "In-memory ovirt-k8s-service API v1 + fake engine API + fake ovirt-provider-ovn (Keystone, networking), validated against contracts/ovks-v1.yaml",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "start": "tsx src/main.ts"
+  },
+  "dependencies": {
+    "@k8s-ui/shared": "*",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
+    "fastify": "^5.12.8",
+    "yaml": "^2.9.1"
+  }
+}

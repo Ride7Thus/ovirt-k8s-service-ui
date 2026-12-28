@@ -1,0 +1,123 @@
+import { IDS } from '@k8s-ui/mock-backend';
+import { dialog, expect, selectRow, shot, test } from '../helpers/fixtures';
+import { mockState, tick } from '../helpers/mock';
+
+const S = '05-node-groups';
+const at = (n: number) => `/clusters/${IDS.cluster(n)}/node-groups`;
+
+test.describe('Node groups', () => {
+  test('the list tells why nodes are missing', async ({ page, openApp }) => {
+    await openApp(at(1));
+    const db = page.getByTestId('list-node-groups').getByRole('row').filter({ hasText: 'dedicated=db:NoSchedule' });
+    await expect(db).toContainText('Degraded');
+    await expect(db).toContainText('Fewer nodes than desired are ready: 2');
+    await expect(page.getByTestId('capacity-db')).toContainText('1 / 2');
+    await shot(page, S, '01-list');
+  });
+
+  test('create: the fields are checked, then sent', async ({ page, openApp }) => {
+    const token = await openApp(at(1));
+    await page.getByTestId('group-new').click();
+    const d = dialog(page, 'group');
+    await d.locator('#group-name').fill('general');
+    await expect(d.getByTestId('error-group-name')).toHaveText('The cluster has a node group with this name');
+    await d.locator('#group-name').fill('gpu');
+    await d.locator('#group-desired').fill('9');
+    await expect(d.getByTestId('error-group-desired')).toHaveText('More than the maximum');
+    await d.getByTestId('group-labels-add').click();
+    await d.locator('#group-labels-key-0').fill('kubernetes.io/role');
+    await d.getByTestId('group-taints-add').click();
+    await d.locator('#taint-key-0').fill('gpu');
+    await d.getByTestId('group-taints-add').click();
+    await d.locator('#taint-key-1').fill('gpu');
+    await expect(d.getByTestId('error-labels')).toContainText('reserved for Kubernetes');
+    await expect(d.getByTestId('error-taints')).toHaveText('There is another taint with this key and effect');
+    await expect(d.getByTestId('dialog-ok')).toBeDisabled();
+    await shot(page, S, '02-errors');
+    await d.locator('#group-desired').fill('1');
+    await d.locator('#group-labels-key-0').fill('pool');
+    await d.locator('#group-labels-value-0').fill('gpu');
+    await d.locator('#taint-effect-1').selectOption('NoExecute');
+    await d.getByRole('button', { name: 'Advanced' }).click();
+    await d.locator('#group-vnic').selectOption(IDS.profile(9));
+    await shot(page, S, '03-create');
+    await d.getByTestId('dialog-ok').click();
+    await expect(page.getByTestId('list-node-groups').getByRole('row').filter({ hasText: 'gpu' })).toContainText('Creating');
+    expect((await mockState(token)).groups.find((g) => g.name === 'gpu')).toMatchObject({
+      scaling: { min_size: 1, desired_size: 1, max_size: 5 },
+      labels: { pool: 'gpu' },
+      taints: [{ key: 'gpu', value: '', effect: 'NoSchedule' }, { key: 'gpu', value: '', effect: 'NoExecute' }],
+      vnic_profile_id: IDS.profile(9),
+    });
+    await tick(token, 4);
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await expect(page.getByTestId('capacity-gpu')).toContainText('1 / 1');
+  });
+
+  test('scale up and down', async ({ page, openApp }) => {
+    const token = await openApp(at(1));
+    await selectRow(page, 'node-groups', 'general');
+    await page.getByTestId('action-scale').click();
+    const d = dialog(page, 'scale');
+    await expect(d.getByTestId('dialog-ok')).toBeDisabled();
+    await d.getByRole('button', { name: '+' }).click();
+    await expect(d.getByTestId('scale-change')).toContainText('Nodes to be added: 1');
+    await d.locator('input').fill('7');
+    await expect(d.getByTestId('error-desired')).toContainText('From 2 to 6');
+    await d.locator('input').fill('2');
+    await expect(d.getByTestId('scale-change')).toContainText('Nodes to be removed: 1. Their pods move to other nodes first.');
+    await shot(page, S, '04-scale');
+    const sent = page.waitForRequest((r) => r.method() === 'PATCH');
+    await d.getByTestId('dialog-ok').click();
+    expect((await sent).postDataJSON()).toEqual({ scaling: { desired_size: 2 } });
+    await tick(token, 2);
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await expect(page.getByTestId('capacity-general')).toContainText('2 / 2');
+  });
+
+  test('edit: another size replaces the nodes, labels do not', async ({ page, openApp }) => {
+    await openApp(at(1));
+    await selectRow(page, 'node-groups', 'general');
+    await page.getByTestId('list-node-groups').getByTestId('action-edit').click();
+    const d = dialog(page, 'group');
+    await expect(d.locator('#group-name')).toBeDisabled();
+    await expect(d.getByTestId('dialog-ok')).toBeDisabled();
+    await d.locator('#group-labels-value-0').fill('web');
+    await expect(d.getByTestId('dialog-ok')).toBeEnabled();
+    await expect(d.getByTestId('group-replaces')).toHaveCount(0);
+    await d.locator('#group-memory').fill('16');
+    await expect(d.getByTestId('group-replaces')).toBeVisible();
+    await shot(page, S, '05-edit');
+    const sent = page.waitForRequest((r) => r.method() === 'PATCH');
+    await d.getByTestId('dialog-ok').click();
+    expect((await sent).postDataJSON()).toEqual({ memory_gb: 16, labels: { pool: 'web' } });
+    await expect(page.getByTestId('list-node-groups').getByRole('row').filter({ hasText: 'general' })).toContainText('Updating');
+  });
+
+  test('remove, at once when asked to', async ({ page, openApp }) => {
+    await openApp(at(1));
+    await selectRow(page, 'node-groups', 'dedicated=db');
+    await page.getByTestId('list-node-groups').getByTestId('action-remove').click();
+    const d = dialog(page, 'group-remove');
+    await expect(d).toContainText('Nodes to be removed: 2. Their pods move to other nodes first');
+    await expect(d.locator('#group-force')).not.toBeChecked();
+    await shot(page, S, '06-remove');
+    await d.locator('#group-force').check();
+    await expect(d).toContainText('Nodes to be removed: 2, at once.');
+    const sent = page.waitForRequest((r) => r.method() === 'DELETE');
+    await d.getByTestId('dialog-ok').click();
+    expect((await sent).url()).toContain('force=true');
+    await expect(page.getByTestId('list-node-groups').getByRole('row').filter({ hasText: 'dedicated=db' })).toContainText('Deleting');
+  });
+
+  test('while the cluster is being created, and after it failed', async ({ page, openApp }) => {
+    await openApp(at(4));
+    await page.getByTestId('group-new').click();
+    await expect(dialog(page, 'group').getByTestId('group-later')).toContainText('The nodes start once its API is up.');
+    await dialog(page, 'group').getByTestId('dialog-cancel').click();
+    await openApp(at(5));
+    await expect(page.getByText('No node groups')).toBeVisible();
+    await expect(page.getByTestId('group-new')).toBeDisabled();
+    await shot(page, S, '07-empty');
+  });
+});

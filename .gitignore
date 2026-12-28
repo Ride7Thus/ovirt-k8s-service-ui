@@ -1,0 +1,12 @@
+node_modules/
+dist/
+packages/*/dist/
+*.tsbuildinfo
+test-results/
+playwright-report/
+tests/e2e/.calls/
+.DS_Store
+.vscode/
+.idea/
+# working papers
+docs/requirements.md

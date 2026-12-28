@@ -1,0 +1,11 @@
+#!/bin/sh
+# Prints the container engine that runs ovirt-k8s-service-ui: podman with the
+# -podman package (quadlet file), docker with the -docker package (unit file).
+if [ -e /etc/containers/systemd/ovirt-k8s-service-ui.container ]; then
+    echo podman
+elif [ -e /usr/lib/systemd/system/ovirt-k8s-service-ui.service ]; then
+    echo docker
+else
+    echo "ovirt-k8s-service-ui: install ovirt-k8s-service-ui-plugin-podman or -docker" >&2
+    exit 1
+fi

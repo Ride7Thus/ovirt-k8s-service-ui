@@ -1,0 +1,1351 @@
+# The contract of the service: the Go types and the server interface (ovks.gen.go) are generated
+# from it by `make generate`, and the service checks every request against it.
+#
+# x-message is what a client reads when a value does not match the schema ("must be ...").
+openapi: 3.0.3
+info:
+  title: oVirt Kubernetes Service API
+  version: 1.0.0
+  description: |-
+    Kubernetes clusters in oVirt.
+
+    - `/v1` is for users and the UI. It needs an SSO token of the engine, as
+      `Authorization: Bearer <token>` or `X-Auth-Token: <token>`.
+    - `/node/v1` is for ovks-node on the VMs of the clusters.
+    - `/hooks/v1` takes the lifecycle hook messages of ovirt-autoscaling.
+
+    `/healthz` and `/metrics` are open and not part of this contract.
+
+    Ids are UUIDs, times are RFC 3339 in UTC. Every error has a `detail`; a 422 also has
+    `errors`, one per field. A request with an unknown field is a 422. Changes are accepted at
+    once and carried out in the background: follow `status`, `progress` and the events.
+    Secrets are never returned.
+  license:
+    name: GPL-2.0-or-later
+    url: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+servers:
+  - url: /ovirt-k8s-service-api
+    description: behind the Apache of the engine host
+tags:
+  - name: service
+  - name: kubernetes versions
+  - name: clusters
+  - name: node groups
+  - name: nodes
+    description: Called by ovks-node
+  - name: hooks
+    description: Called by ovirt-autoscaling
+security:
+  - userBearer: []
+  - userToken: []
+
+paths:
+  /v1/info:
+    get:
+      tags: [service]
+      summary: The service and the services it depends on
+      operationId: getInfo
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Info'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        default: {$ref: '#/components/responses/OtherError'}
+
+  /v1/tokens:
+    post:
+      tags: [service]
+      summary: An SSO token of the engine for a user name and a password
+      description: For clients outside WebAdmin.
+      operationId: createToken
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TokenRequest'}
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Token'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '502': {$ref: '#/components/responses/BadGateway'}
+        default: {$ref: '#/components/responses/OtherError'}
+
+  /v1/kubernetes-versions:
+    get:
+      tags: [kubernetes versions]
+      summary: The catalog of Kubernetes versions
+      operationId: listKubernetesVersions
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/KubernetesVersion'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        default: {$ref: '#/components/responses/OtherError'}
+    post:
+      tags: [kubernetes versions]
+      summary: Add a version
+      operationId: createKubernetesVersion
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/KubernetesVersionCreate'}
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/KubernetesVersion'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '502': {$ref: '#/components/responses/BadGateway'}
+        default: {$ref: '#/components/responses/OtherError'}
+
+  /v1/kubernetes-versions/{version}:
+    parameters:
+      - {$ref: '#/components/parameters/Version'}
+    get:
+      tags: [kubernetes versions]
+      summary: A version
+      operationId: getKubernetesVersion
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/KubernetesVersion'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/OtherError'}
+    patch:
+      tags: [kubernetes versions]
+      summary: Change a version
+      description: >-
+        Another template applies to the VMs launched with a new launch template version; the
+        nodes there are stay as they are.
+      operationId: updateKubernetesVersion
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/KubernetesVersionUpdate'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/KubernetesVersion'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '502': {$ref: '#/components/responses/BadGateway'}
+        default: {$ref: '#/components/responses/OtherError'}
+    delete:
+      tags: [kubernetes versions]
+      summary: Remove a version
+      description: 409 while a cluster uses it.
+      operationId: deleteKubernetesVersion
+      responses:
+        '204':
+          description: Removed
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/OtherError'}
+
+  /v1/clusters:
+    get:
+      tags: [clusters]
+      summary: All clusters
+      operationId: listClusters
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Cluster'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        default: {$ref: '#/components/responses/OtherError'}
+    post:
+      tags: [clusters]
+      summary: Create a cluster
+      description: >-
+        409 when the name is taken; 422 also for a version that is not available and for a subnet
+        without a router; 502 when ovirt-autoscaling, ovirt-provider-ovn or the engine did not
+        answer the checks.
+      operationId: createCluster
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ClusterCreate'}
+            example:
+              name: prod
+              kubernetes_version: '1.37'
+              control_plane: {replicas: 1, cpu: 2, memory_gb: 4, disk_size_gb: 40}
+              network:
+                vnic_profile_id: 0000000a-000a-000a-000a-000000000398
+                subnet_id: 5f0c1c5e-3f0b-4c53-9d0c-6a4f0a8f7b11
+                vip_subnet_id: null
+                external_network_id: 9f0a7a0e-52a4-4b1e-8a55-1f6f0d1c2e22
+                pod_cidr: 10.244.0.0/16
+                service_cidr: 10.96.0.0/12
+              ovirt_cluster_id: null
+              ssh_authorized_keys: []
+              deletion_protection: false
+              tags: {}
+      responses:
+        '201':
+          description: Accepted; the cluster is `CREATING`
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Cluster'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '502': {$ref: '#/components/responses/BadGateway'}
+        default: {$ref: '#/components/responses/OtherError'}
+
+  /v1/clusters/{cluster_id}:
+    parameters:
+      - {$ref: '#/components/parameters/ClusterId'}
+    get:
+      tags: [clusters]
+      summary: A cluster
+      operationId: getCluster
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Cluster'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/OtherError'}
+    patch:
+      tags: [clusters]
+      summary: Change a cluster
+      operationId: updateCluster
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ClusterUpdate'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Cluster'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/OtherError'}
+    delete:
+      tags: [clusters]
+      summary: Delete a cluster with its node groups
+      description: 409 with `deletion_protection`.
+      operationId: deleteCluster
+      responses:
+        '202':
+          description: Accepted; the cluster is `DELETING` until it is gone
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Cluster'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/OtherError'}
+
+  /v1/clusters/{cluster_id}/kubeconfig:
+    parameters:
+      - {$ref: '#/components/parameters/ClusterId'}
+    post:
+      tags: [clusters]
+      summary: Issue a kubeconfig of a cluster administrator
+      description: >-
+        The service does not keep it; the events of the cluster tell who got one. 409 until the
+        API of the cluster is up.
+      operationId: createKubeconfig
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/KubeconfigRequest'}
+      responses:
+        '201':
+          description: Issued
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Kubeconfig'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/OtherError'}
+
+  /v1/clusters/{cluster_id}/nodes:
+    parameters:
+      - {$ref: '#/components/parameters/ClusterId'}
+    get:
+      tags: [clusters]
+      summary: The nodes of a cluster, control plane and workers
+      operationId: listNodes
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Node'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/OtherError'}
+
+  /v1/clusters/{cluster_id}/events:
+    parameters:
+      - {$ref: '#/components/parameters/ClusterId'}
+    get:
+      tags: [clusters]
+      summary: The events of a cluster, the newest first
+      operationId: listEvents
+      parameters:
+        - name: limit
+          in: query
+          schema: {type: integer, format: int32, minimum: 1, maximum: 1000, default: 100}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Event'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/OtherError'}
+
+  /v1/clusters/{cluster_id}/node-groups:
+    parameters:
+      - {$ref: '#/components/parameters/ClusterId'}
+    get:
+      tags: [node groups]
+      summary: The node groups of a cluster
+      operationId: listNodeGroups
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/NodeGroup'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/OtherError'}
+    post:
+      tags: [node groups]
+      summary: Create a node group
+      description: >-
+        Also while the cluster is `CREATING`: the VMs start once its API is up. 409 when the name
+        is taken in the cluster, or the cluster is `FAILED` or `DELETING`.
+      operationId: createNodeGroup
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NodeGroupCreate'}
+            example:
+              name: default
+              scaling: {min_size: 1, desired_size: 2, max_size: 5}
+              cpu: 4
+              memory_gb: 8
+              disk_size_gb: 60
+              labels: {pool: default}
+              taints: [{key: dedicated, value: db, effect: NoSchedule}]
+              ovirt_cluster_id: null
+              vnic_profile_id: null
+      responses:
+        '201':
+          description: Accepted; the node group is `CREATING`
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NodeGroup'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '502': {$ref: '#/components/responses/BadGateway'}
+        default: {$ref: '#/components/responses/OtherError'}
+
+  /v1/node-groups/{node_group_id}:
+    parameters:
+      - {$ref: '#/components/parameters/NodeGroupId'}
+    get:
+      tags: [node groups]
+      summary: A node group
+      operationId: getNodeGroup
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NodeGroup'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/OtherError'}
+    patch:
+      tags: [node groups]
+      summary: Change a node group
+      description: >-
+        `scaling` applies at once, `labels` and `taints` also to the nodes there are. `cpu`,
+        `memory_gb` and `disk_size_gb` replace the nodes one after another.
+      operationId: updateNodeGroup
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NodeGroupUpdate'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NodeGroup'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '502': {$ref: '#/components/responses/BadGateway'}
+        default: {$ref: '#/components/responses/OtherError'}
+    delete:
+      tags: [node groups]
+      summary: Delete a node group
+      operationId: deleteNodeGroup
+      parameters:
+        - name: force
+          in: query
+          description: Delete the VMs at once, without draining the nodes
+          schema: {type: boolean, default: false}
+      responses:
+        '202':
+          description: Accepted; the node group is `DELETING` until it is gone
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NodeGroup'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/OtherError'}
+
+  /node/v1/bootstrap:
+    post:
+      tags: [nodes]
+      summary: What the node has to do to join its cluster
+      description: >-
+        The service finds the cluster and the role of the VM itself. The first `bootstrap_key` of
+        a VM is the only one that gets an answer, and none does once the node is ready.
+      operationId: bootstrapNode
+      security:
+        - instanceToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/BootstrapRequest'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BootstrapConfig'}
+        '202':
+          description: Not the turn of this node yet
+          headers:
+            Retry-After: {$ref: '#/components/headers/RetryAfter'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+        '502': {$ref: '#/components/responses/BadGateway'}
+        default: {$ref: '#/components/responses/OtherError'}
+
+  /node/v1/report:
+    post:
+      tags: [nodes]
+      summary: How far the node is
+      operationId: reportNode
+      security:
+        - instanceToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NodeReport'}
+      responses:
+        '204':
+          description: Accepted
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+        '502': {$ref: '#/components/responses/BadGateway'}
+        default: {$ref: '#/components/responses/OtherError'}
+
+  /hooks/v1/autoscaling:
+    post:
+      tags: [hooks]
+      summary: A message of ovirt-autoscaling
+      description: >-
+        Answered at once and handled in the background; the same message may come again. Test
+        notifications are accepted, messages of other kinds are ignored.
+      operationId: receiveAutoscalingMessage
+      security:
+        - webhookSignature: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AutoscalingMessage'}
+      responses:
+        '204':
+          description: Accepted
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/OtherError'}
+
+components:
+  securitySchemes:
+    userBearer:
+      type: http
+      scheme: bearer
+      description: An SSO token of the engine
+    userToken:
+      type: apiKey
+      in: header
+      name: X-Auth-Token
+      description: An SSO token of the engine
+    instanceToken:
+      type: apiKey
+      in: header
+      name: X-Auth-Token
+      description: The instance token ovirt-autoscaling gave to the VM
+    webhookSignature:
+      type: apiKey
+      in: header
+      name: X-Autoscaling-Signature
+      description: >-
+        `sha256=` and the hex HMAC-SHA256 of `<timestamp>.<body>`, where the timestamp is the
+        header `X-Autoscaling-Timestamp`, Unix seconds, at most 300 s off
+
+  parameters:
+    ClusterId:
+      name: cluster_id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    NodeGroupId:
+      name: node_group_id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    Version:
+      name: version
+      in: path
+      required: true
+      schema: {$ref: '#/components/schemas/MinorVersion'}
+
+  headers:
+    RetryAfter:
+      description: Seconds to wait before the next request
+      required: true
+      schema: {type: integer, format: int32, minimum: 1}
+
+  responses:
+    Unauthorized:
+      description: No credentials, or they are not accepted
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Forbidden:
+      description: Not allowed
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    NotFound:
+      description: There is no such object
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Conflict:
+      description: The state of the object does not allow it
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Invalid:
+      description: A value of the request is not valid; `errors` tells which
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    TooManyRequests:
+      description: Too many requests
+      headers:
+        Retry-After: {$ref: '#/components/headers/RetryAfter'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    BadGateway:
+      description: A service this one depends on did not answer, or failed
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    OtherError:
+      description: Any other error
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+
+  schemas:
+    # ---- shared
+    Error:
+      type: object
+      required: [detail]
+      properties:
+        detail: {type: string}
+        errors:
+          type: array
+          description: Only with 422
+          items: {$ref: '#/components/schemas/FieldError'}
+    FieldError:
+      type: object
+      required: [field, message]
+      properties:
+        field:
+          type: string
+          description: >-
+            The path in the body, e.g. `network.subnet_id` or `taints.0.key`, or the name of a
+            parameter; empty for the body as a whole
+        message: {type: string}
+    MinorVersion:
+      type: string
+      description: A minor version of Kubernetes
+      pattern: ^1\.(0|[1-9][0-9]{0,3})$
+      x-message: must be a minor version of Kubernetes, e.g. 1.37
+      example: '1.37'
+    PatchVersion:
+      type: string
+      description: A release of Kubernetes
+      pattern: ^1\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})$
+      x-message: must be a release of Kubernetes, e.g. 1.37.5
+      example: 1.37.5
+    ObjectName:
+      type: string
+      maxLength: 40
+      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+      x-message: >-
+        must be up to 40 lowercase letters, digits and '-', and start and end with a letter or a
+        digit
+    Tags:
+      type: object
+      description: Keys of 1 to 128 characters; `ovks:` is reserved for the service
+      additionalProperties: {type: string, maxLength: 256}
+    SshAuthorizedKeys:
+      type: array
+      description: Public keys, as in authorized_keys. Without any, nobody can log in to the nodes.
+      maxItems: 50
+      items: {type: string, maxLength: 16384}
+
+    # ---- service
+    Info:
+      type: object
+      required: [version, commit, controller, dependencies, control_plane_replicas]
+      properties:
+        version: {type: string}
+        commit: {type: string}
+        controller: {$ref: '#/components/schemas/ControllerInfo'}
+        dependencies:
+          type: array
+          items: {$ref: '#/components/schemas/Dependency'}
+        control_plane_replicas:
+          type: array
+          description: The numbers of control plane nodes this version of the service can create
+          items: {$ref: '#/components/schemas/ControlPlaneReplicas'}
+    ControllerInfo:
+      type: object
+      required: [healthy]
+      properties:
+        healthy:
+          type: boolean
+          description: A controller is active and works through the clusters
+    Dependency:
+      type: object
+      required: [name, state, version, min_version, message]
+      properties:
+        name:
+          type: string
+          enum: [autoscaling, provider-ovn, engine]
+        state:
+          type: string
+          enum: [Ok, Unavailable, TooOld]
+        version: {type: string, nullable: true}
+        min_version: {type: string, nullable: true}
+        message: {type: string, nullable: true}
+    TokenRequest:
+      type: object
+      additionalProperties: false
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          minLength: 1
+          description: <login>@<profile>, e.g. admin@internal
+        password: {type: string, format: password}
+    Token:
+      type: object
+      required: [token, expires_at]
+      properties:
+        token: {type: string}
+        expires_at: {type: string, format: date-time, nullable: true}
+
+    # ---- the catalog of versions
+    KubernetesVersionStatus:
+      type: string
+      description: '`deprecated`: no new clusters, those there are keep working'
+      enum: [available, deprecated]
+    KubernetesVersion:
+      type: object
+      required: [version, patch, template_id, status]
+      properties:
+        version: {$ref: '#/components/schemas/MinorVersion'}
+        patch: {$ref: '#/components/schemas/PatchVersion'}
+        template_id:
+          type: string
+          format: uuid
+          description: The oVirt template with the image of the nodes
+        status: {$ref: '#/components/schemas/KubernetesVersionStatus'}
+    KubernetesVersionCreate:
+      type: object
+      additionalProperties: false
+      required: [version, patch, template_id]
+      properties:
+        version: {$ref: '#/components/schemas/MinorVersion'}
+        patch: {$ref: '#/components/schemas/PatchVersion'}
+        template_id: {type: string, format: uuid}
+        status:
+          type: string
+          enum: [available, deprecated]
+          default: available
+          x-go-type: KubernetesVersionStatus
+          x-go-type-skip-optional-pointer: true
+    KubernetesVersionUpdate:
+      type: object
+      additionalProperties: false
+      properties:
+        patch: {$ref: '#/components/schemas/PatchVersion'}
+        template_id: {type: string, format: uuid}
+        status: {$ref: '#/components/schemas/KubernetesVersionStatus'}
+
+    # ---- clusters
+    ControlPlaneReplicas:
+      type: integer
+      format: int32
+      enum: [1, 3, 5]
+      x-go-type: int32
+    ControlPlane:
+      type: object
+      required: [replicas, cpu, memory_gb, disk_size_gb]
+      properties:
+        replicas: {$ref: '#/components/schemas/ControlPlaneReplicas'}
+        cpu: {type: integer, format: int32}
+        memory_gb: {type: integer, format: int32}
+        disk_size_gb: {type: integer, format: int32}
+    ControlPlaneCreate:
+      type: object
+      additionalProperties: false
+      description: Cannot be changed later
+      default: {replicas: 1, cpu: 2, memory_gb: 4, disk_size_gb: 40}
+      x-go-type-skip-optional-pointer: true
+      properties:
+        replicas:
+          type: integer
+          format: int32
+          enum: [1, 3, 5]
+          default: 1
+          description: One of `control_plane_replicas` of `/v1/info`
+          x-go-type: int32
+          x-go-type-skip-optional-pointer: true
+        cpu:
+          type: integer
+          format: int32
+          minimum: 2
+          default: 2
+          description: vCPUs; kubeadm needs 2
+          x-go-type-skip-optional-pointer: true
+        memory_gb:
+          type: integer
+          format: int32
+          minimum: 2
+          default: 4
+          x-go-type-skip-optional-pointer: true
+        disk_size_gb:
+          type: integer
+          format: int32
+          minimum: 1
+          default: 40
+          description: Not smaller than the disk of the template
+          x-go-type-skip-optional-pointer: true
+    ClusterNetwork:
+      type: object
+      required: [vnic_profile_id, subnet_id, vip_subnet_id, external_network_id, pod_cidr, service_cidr]
+      properties:
+        vnic_profile_id: {type: string, format: uuid}
+        subnet_id: {type: string, format: uuid}
+        vip_subnet_id: {type: string, format: uuid, nullable: true}
+        external_network_id: {type: string, format: uuid}
+        pod_cidr: {type: string}
+        service_cidr: {type: string}
+    ClusterNetworkCreate:
+      type: object
+      additionalProperties: false
+      description: >-
+        The network is one that exists. It cannot be changed later. The subnets, the pods and the
+        services must not overlap.
+      required: [vnic_profile_id, subnet_id, external_network_id]
+      properties:
+        vnic_profile_id:
+          type: string
+          format: uuid
+          description: The vNIC profile of the nodes, of the network of the subnet
+        subnet_id:
+          type: string
+          format: uuid
+          description: The subnet of the nodes; its router has an external gateway
+        vip_subnet_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: >-
+            The subnet of the load balancer, behind the same router; null for the subnet of the
+            nodes
+        external_network_id:
+          type: string
+          format: uuid
+          description: Where the floating IP of the Kubernetes API comes from
+        pod_cidr:
+          type: string
+          default: 10.244.0.0/16
+          description: An IPv4 network, /8 to /24
+          x-go-type-skip-optional-pointer: true
+        service_cidr:
+          type: string
+          default: 10.96.0.0/12
+          description: An IPv4 network, /12 to /28
+          x-go-type-skip-optional-pointer: true
+    ClusterCreate:
+      type: object
+      additionalProperties: false
+      required: [name, kubernetes_version, network]
+      properties:
+        name: {$ref: '#/components/schemas/ObjectName'}
+        kubernetes_version: {$ref: '#/components/schemas/MinorVersion'}
+        control_plane: {$ref: '#/components/schemas/ControlPlaneCreate'}
+        network: {$ref: '#/components/schemas/ClusterNetworkCreate'}
+        ovirt_cluster_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: The oVirt cluster of the VMs; null for the one of the template
+        ssh_authorized_keys: {$ref: '#/components/schemas/SshAuthorizedKeys'}
+        deletion_protection:
+          type: boolean
+          default: false
+          x-go-type-skip-optional-pointer: true
+        tags: {$ref: '#/components/schemas/Tags'}
+    ClusterUpdate:
+      type: object
+      additionalProperties: false
+      description: What is left out stays as it is; lists and maps are replaced as a whole.
+      properties:
+        ssh_authorized_keys: {$ref: '#/components/schemas/SshAuthorizedKeys'}
+        deletion_protection: {type: boolean}
+        tags: {$ref: '#/components/schemas/Tags'}
+    ClusterStatus:
+      type: string
+      description: |-
+        - `CREATING`: `progress` tells the step
+        - `ACTIVE`: the Kubernetes API works; for partial problems see `health`
+        - `UPDATING`: the version or the settings are changing
+        - `FAILED`: the creation was given up, see `status_reason`; the cluster can be deleted
+        - `DELETING`
+      enum: [CREATING, ACTIVE, UPDATING, FAILED, DELETING]
+    Cluster:
+      type: object
+      required:
+        - id
+        - name
+        - status
+        - status_reason
+        - kubernetes_version
+        - platform_version
+        - endpoint
+        - certificate_authority_data
+        - control_plane
+        - network
+        - ovirt_cluster_id
+        - ssh_authorized_keys
+        - deletion_protection
+        - tags
+        - health
+        - summary
+        - progress
+        - resources
+        - created_at
+        - updated_at
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        status: {$ref: '#/components/schemas/ClusterStatus'}
+        status_reason: {type: string, nullable: true}
+        kubernetes_version: {$ref: '#/components/schemas/MinorVersion'}
+        platform_version:
+          type: string
+          nullable: true
+          description: The release the control plane runs, e.g. 1.37.5
+        endpoint:
+          type: string
+          nullable: true
+          description: The Kubernetes API, e.g. https://203.0.113.10:6443
+        certificate_authority_data:
+          type: string
+          nullable: true
+          description: The CA certificate of the cluster, PEM in base64 as in a kubeconfig
+        control_plane: {$ref: '#/components/schemas/ControlPlane'}
+        network: {$ref: '#/components/schemas/ClusterNetwork'}
+        ovirt_cluster_id: {type: string, format: uuid, nullable: true}
+        ssh_authorized_keys: {$ref: '#/components/schemas/SshAuthorizedKeys'}
+        deletion_protection: {type: boolean}
+        tags: {$ref: '#/components/schemas/Tags'}
+        health: {$ref: '#/components/schemas/ClusterHealth'}
+        summary: {$ref: '#/components/schemas/ClusterSummary'}
+        progress:
+          type: array
+          description: Every step of the creation, in order
+          items: {$ref: '#/components/schemas/ClusterStep'}
+        resources: {$ref: '#/components/schemas/ClusterResources'}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+    ClusterHealth:
+      type: object
+      required: [issues]
+      properties:
+        issues:
+          type: array
+          items: {$ref: '#/components/schemas/HealthIssue'}
+    HealthIssue:
+      type: object
+      required: [code, message, resource_ids]
+      properties:
+        code: {$ref: '#/components/schemas/HealthIssueCode'}
+        message: {type: string}
+        resource_ids:
+          type: array
+          items: {type: string}
+    HealthIssueCode:
+      type: string
+      description: Later versions add codes; show one you do not know as it is.
+      enum:
+        - NodeBootstrapTimeout
+        - NodeIdentityRejected
+        - ApiUnreachable
+        - ControlPlaneUnhealthy
+        - EtcdQuorumLost
+        - EtcdMemberUnhealthy
+        - AutoscalingUnavailable
+        - LoadBalancerError
+        - CertificateExpiring
+    ClusterSummary:
+      type: object
+      description: The nodes are those of the control plane and the workers
+      required: [node_groups, nodes_ready, nodes_desired]
+      properties:
+        node_groups: {type: integer, format: int32}
+        nodes_ready: {type: integer, format: int32}
+        nodes_desired: {type: integer, format: int32}
+    ClusterStep:
+      type: object
+      required: [step, state, started_at, finished_at, message]
+      properties:
+        step:
+          type: string
+          x-go-type-name: ClusterStepName
+          enum:
+            - Certificates
+            - SecurityGroups
+            - LoadBalancer
+            - FloatingIP
+            - ControlPlaneGroup
+            - ControlPlaneInit
+            - ApiAvailable
+            - ClusterNetwork
+            - ControlPlaneJoin
+            - Ready
+        state:
+          type: string
+          x-go-type-name: ClusterStepState
+          description: >-
+            `Skipped`: `SecurityGroups` on a network without port security, `ControlPlaneJoin` with
+            one control plane node
+          enum: [Pending, Running, Done, Failed, Skipped]
+        started_at: {type: string, format: date-time, nullable: true}
+        finished_at: {type: string, format: date-time, nullable: true}
+        message: {type: string, nullable: true}
+    ClusterResources:
+      type: object
+      description: The objects of the cluster in the other services; null until they are created
+      required: [autoscaling_group_id, load_balancer_id, floating_ip_id]
+      properties:
+        autoscaling_group_id: {type: string, nullable: true}
+        load_balancer_id: {type: string, nullable: true}
+        floating_ip_id: {type: string, nullable: true}
+    KubeconfigRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        ttl_hours:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 168
+          default: 24
+          x-go-type-skip-optional-pointer: true
+    Kubeconfig:
+      type: object
+      required: [kubeconfig, expires_at]
+      properties:
+        kubeconfig: {type: string, description: The file itself (YAML)}
+        expires_at: {type: string, format: date-time}
+    Node:
+      type: object
+      required:
+        - vm_id
+        - name
+        - role
+        - node_group_id
+        - lifecycle_state
+        - bootstrap_state
+        - bootstrap_message
+        - kubernetes_ready
+        - kubelet_version
+        - internal_ip
+        - created_at
+      properties:
+        vm_id: {type: string, format: uuid}
+        name: {type: string}
+        role:
+          type: string
+          x-go-type-name: NodeRole
+          enum: [control-plane, worker]
+        node_group_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: null for a control plane node
+        lifecycle_state:
+          type: string
+          nullable: true
+          description: The one of ovirt-autoscaling, e.g. `Pending:Wait` or `InService`
+        bootstrap_state:
+          type: string
+          x-go-type-name: NodeBootstrapState
+          description: >-
+            `Waiting`, `Issued` (it has its configuration), `Running` and `Ready`, or `Failed` or
+            `Rejected`
+          enum: [Waiting, Issued, Running, Ready, Failed, Rejected]
+        bootstrap_message: {type: string, nullable: true}
+        kubernetes_ready: {type: boolean}
+        kubelet_version: {type: string, nullable: true}
+        internal_ip: {type: string, nullable: true}
+        created_at: {type: string, format: date-time}
+    Event:
+      type: object
+      required: [time, type, reason, message, resource_id, user]
+      properties:
+        time: {type: string, format: date-time}
+        type:
+          type: string
+          x-go-type-name: EventType
+          enum: [Normal, Warning]
+        reason: {type: string}
+        message: {type: string}
+        resource_id: {type: string, nullable: true}
+        user: {type: string, nullable: true}
+
+    # ---- node groups
+    Scaling:
+      type: object
+      additionalProperties: false
+      description: min_size ≤ desired_size ≤ max_size
+      required: [min_size, desired_size, max_size]
+      properties:
+        min_size: {type: integer, format: int32, minimum: 0}
+        desired_size: {type: integer, format: int32, minimum: 0}
+        max_size: {type: integer, format: int32, minimum: 1}
+    ScalingUpdate:
+      type: object
+      additionalProperties: false
+      description: What is left out stays as it is
+      properties:
+        min_size: {type: integer, format: int32, minimum: 0}
+        desired_size: {type: integer, format: int32, minimum: 0}
+        max_size: {type: integer, format: int32, minimum: 1}
+    NodeLabels:
+      type: object
+      description: >-
+        Labels of the Kubernetes nodes. Keys of kubernetes.io and k8s.io are reserved but for
+        node.kubernetes.io, kubelet.kubernetes.io, topology.kubernetes.io/region and
+        topology.kubernetes.io/zone.
+      additionalProperties: {$ref: '#/components/schemas/LabelValue'}
+    LabelValue:
+      type: string
+      maxLength: 63
+      pattern: ^(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])?$
+      x-message: >-
+        must be up to 63 letters, digits, '-', '_' and '.', and start and end with a letter or a
+        digit
+    Taint:
+      type: object
+      additionalProperties: false
+      required: [key, effect]
+      properties:
+        key:
+          type: string
+          minLength: 1
+          maxLength: 317
+          description: As the key of a label
+        value:
+          type: string
+          maxLength: 63
+          pattern: ^(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])?$
+          x-message: >-
+            must be up to 63 letters, digits, '-', '_' and '.', and start and end with a letter or
+            a digit
+          default: ''
+          x-go-type-skip-optional-pointer: true
+        effect:
+          type: string
+          x-go-type-name: TaintEffect
+          enum: [NoSchedule, PreferNoSchedule, NoExecute]
+    Taints:
+      type: array
+      description: A key and an effect together only once
+      maxItems: 50
+      items: {$ref: '#/components/schemas/Taint'}
+    NodeGroupCreate:
+      type: object
+      additionalProperties: false
+      required: [name, scaling, cpu, memory_gb, disk_size_gb]
+      properties:
+        name: {$ref: '#/components/schemas/ObjectName'}
+        scaling: {$ref: '#/components/schemas/Scaling'}
+        cpu: {type: integer, format: int32, minimum: 1, description: vCPUs}
+        memory_gb: {type: integer, format: int32, minimum: 1}
+        disk_size_gb:
+          type: integer
+          format: int32
+          minimum: 1
+          description: Not smaller than the disk of the template
+        labels: {$ref: '#/components/schemas/NodeLabels'}
+        taints: {$ref: '#/components/schemas/Taints'}
+        ovirt_cluster_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: null for the one of the cluster
+        vnic_profile_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: null for the one of the cluster
+    NodeGroupUpdate:
+      type: object
+      additionalProperties: false
+      description: What is left out stays as it is; labels and taints are replaced as a whole.
+      properties:
+        scaling: {$ref: '#/components/schemas/ScalingUpdate'}
+        cpu: {type: integer, format: int32, minimum: 1}
+        memory_gb: {type: integer, format: int32, minimum: 1}
+        disk_size_gb: {type: integer, format: int32, minimum: 1}
+        labels: {$ref: '#/components/schemas/NodeLabels'}
+        taints: {$ref: '#/components/schemas/Taints'}
+    NodeGroupStatus:
+      type: string
+      description: '`DEGRADED`: fewer nodes than `desired_size` for longer than a node takes to start'
+      enum: [CREATING, ACTIVE, UPDATING, DEGRADED, DELETING, FAILED]
+    NodeGroup:
+      type: object
+      required:
+        - id
+        - cluster_id
+        - name
+        - status
+        - status_reason
+        - scaling
+        - nodes_ready
+        - cpu
+        - memory_gb
+        - disk_size_gb
+        - labels
+        - taints
+        - ovirt_cluster_id
+        - vnic_profile_id
+        - autoscaling_group_id
+        - created_at
+        - updated_at
+      properties:
+        id: {type: string, format: uuid}
+        cluster_id: {type: string, format: uuid}
+        name: {type: string}
+        status: {$ref: '#/components/schemas/NodeGroupStatus'}
+        status_reason: {type: string, nullable: true}
+        scaling: {$ref: '#/components/schemas/Scaling'}
+        nodes_ready: {type: integer, format: int32}
+        cpu: {type: integer, format: int32}
+        memory_gb: {type: integer, format: int32}
+        disk_size_gb: {type: integer, format: int32}
+        labels: {$ref: '#/components/schemas/NodeLabels'}
+        taints: {$ref: '#/components/schemas/Taints'}
+        ovirt_cluster_id: {type: string, format: uuid, nullable: true}
+        vnic_profile_id: {type: string, format: uuid, nullable: true}
+        autoscaling_group_id: {type: string, nullable: true}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+
+    # ---- nodes and hooks
+    BootstrapKey:
+      type: string
+      description: A random value the node made at its first start
+      minLength: 32
+      maxLength: 128
+      pattern: ^[A-Za-z0-9_-]+$
+      x-message: must be 32 to 128 letters, digits, '-' and '_'
+    BootstrapRequest:
+      type: object
+      additionalProperties: false
+      required: [vm_id, bootstrap_key]
+      properties:
+        vm_id: {type: string, format: uuid}
+        bootstrap_key: {$ref: '#/components/schemas/BootstrapKey'}
+    BootstrapConfig:
+      type: object
+      required: [action, node_name, provider_id, files, kubeadm_config, hosts, hosts_after]
+      properties:
+        action:
+          type: string
+          x-go-type-name: BootstrapAction
+          enum: [init, join-control-plane, join]
+        node_name: {type: string}
+        provider_id: {type: string, description: 'ovirt://<VM id>, the providerID of the kubelet'}
+        files:
+          type: array
+          items: {$ref: '#/components/schemas/BootstrapFile'}
+        kubeadm_config: {type: string, description: The file for `kubeadm --config` (YAML)}
+        hosts:
+          type: array
+          description: Entries of /etc/hosts, to be there before kubeadm runs
+          items: {$ref: '#/components/schemas/HostsEntry'}
+        hosts_after:
+          type: array
+          description: What replaces `hosts` once kubeadm is done; empty when they stay
+          items: {$ref: '#/components/schemas/HostsEntry'}
+    BootstrapFile:
+      type: object
+      required: [path, mode, content]
+      properties:
+        path: {type: string, description: An absolute path}
+        mode: {type: string, pattern: '^0[0-7]{3}$', example: '0600'}
+        content: {type: string}
+    HostsEntry:
+      type: object
+      required: [ip, names]
+      properties:
+        ip: {type: string}
+        names:
+          type: array
+          items: {type: string}
+    NodeReport:
+      type: object
+      additionalProperties: false
+      required: [vm_id, bootstrap_key, state, step]
+      properties:
+        vm_id: {type: string, format: uuid}
+        bootstrap_key: {$ref: '#/components/schemas/BootstrapKey'}
+        state:
+          type: string
+          x-go-type-name: NodeReportState
+          enum: [Running, Succeeded, Failed]
+        step: {type: string, minLength: 1, maxLength: 64}
+        message:
+          type: string
+          maxLength: 4096
+          default: ''
+          x-go-type-skip-optional-pointer: true
+    AutoscalingMessage:
+      type: object
+      description: >-
+        A message of ovirt-autoscaling, in the format of AWS. A lifecycle action has
+        `LifecycleTransition`, any other message has `Event`; fields not listed here are ignored.
+      properties:
+        Event: {type: string, example: 'autoscaling:TEST_NOTIFICATION'}
+        LifecycleTransition: {type: string, example: 'autoscaling:EC2_INSTANCE_LAUNCHING'}
+        LifecycleHookName: {type: string}
+        LifecycleActionToken:
+          type: string
+          description: Completes the action or extends it
+        AutoScalingGroupId: {type: string, format: uuid}
+        EC2InstanceId: {type: string, format: uuid, nullable: true}
+        VmName: {type: string, nullable: true}
+        HeartbeatDeadline: {type: string, format: date-time}

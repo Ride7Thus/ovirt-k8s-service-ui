@@ -1,0 +1,246 @@
+// The state of one mock session: what the service, the engine and
+// ovirt-provider-ovn have. Every test gets a session (its token) of its own.
+//
+// Time stands still at NOW, and nothing happens by itself: tick() takes the
+// next step of everything that is on its way, as the controller of the
+// service would. So tests and screenshots are the same every time; `make dev`
+// ticks every few seconds.
+import type { Cluster, ClusterEvent, ClusterStep, EngineItem, Info, KubernetesVersion, Node, NodeGroup } from '@k8s-ui/shared';
+
+/** Also the clock of the pages in the tests (tests/e2e/helpers/fixtures.ts). */
+export const NOW = '2026-12-28T12:00:00Z';
+
+export interface Fault {
+  op: string;
+  status: number;
+  message: string;
+  times: number;
+}
+
+export interface EngineTemplateRow extends EngineItem {
+  cluster: string;
+  status: string;
+  versionNumber?: number;
+}
+
+export interface ProviderState {
+  networks: { id: string; name: string; physical?: string }[];
+  subnets: { id: string; name: string; network_id: string; cidr: string }[];
+  routers: { id: string; name: string; external?: string; subnets: string[] }[];
+}
+
+/** An answer that is not a success, as the service sends it. */
+export class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    detail: string,
+    readonly fields: { field: string; message: string }[] = [],
+  ) {
+    super(detail);
+  }
+}
+
+/** 422 for one field */
+export const invalid = (field: string, message: string) => new HttpError(422, `${field}: ${message}`, [{ field, message }]);
+
+export const STEPS: ClusterStep['step'][] = [
+  'Certificates',
+  'SecurityGroups',
+  'LoadBalancer',
+  'FloatingIP',
+  'ControlPlaneGroup',
+  'ControlPlaneInit',
+  'ApiAvailable',
+  'ClusterNetwork',
+  'ControlPlaneJoin',
+  'Ready',
+];
+
+type ClusterRow = Omit<Cluster, 'summary'>;
+type GroupRow = Omit<NodeGroup, 'nodes_ready'>;
+export type NodeRow = Node & { cluster_id: string };
+export type EventRow = ClusterEvent & { cluster_id: string };
+
+export class Session {
+  readonly user = 'admin@internal';
+  readonly versions = new Map<string, KubernetesVersion>();
+  readonly clusters = new Map<string, ClusterRow>();
+  readonly groups = new Map<string, GroupRow>();
+  nodes: NodeRow[] = [];
+  /** oldest first */
+  events: EventRow[] = [];
+  info: Info;
+  readonly engine = {
+    clusters: [] as EngineItem[],
+    networks: [] as EngineItem[],
+    vnicProfiles: [] as (EngineItem & { network: string })[],
+    templates: [] as EngineTemplateRow[],
+  };
+  readonly provider: ProviderState = { networks: [], subnets: [], routers: [] };
+  readonly faults: Fault[] = [];
+  private ids = 0;
+
+  constructor(
+    readonly token: string,
+    readonly scenario: string,
+    /** the real clock, for `make dev` */
+    readonly live = false,
+  ) {
+    this.info = {
+      version: '1.0.0',
+      commit: '80737a9',
+      controller: { healthy: true },
+      control_plane_replicas: [1],
+      dependencies: [
+        { name: 'autoscaling', state: 'Ok', version: '2.1.0', min_version: '2.1.0', message: null },
+        { name: 'provider-ovn', state: 'Ok', version: null, min_version: null, message: null },
+        { name: 'engine', state: 'Ok', version: '4.5.6', min_version: null, message: null },
+      ],
+    };
+  }
+
+  now(): string {
+    return (this.live ? new Date() : new Date(NOW)).toISOString().replace(/\.\d+Z$/, 'Z');
+  }
+
+  /** Ids of objects made after the seed, the same in every run. */
+  id(): string {
+    return `00000000-0000-4000-9000-${String(++this.ids).padStart(12, '0')}`;
+  }
+
+  takeFault(op: string): Fault | undefined {
+    const i = this.faults.findIndex((f) => f.op === op);
+    if (i < 0) return undefined;
+    const f = this.faults[i];
+    if (--f.times <= 0) this.faults.splice(i, 1);
+    return f;
+  }
+
+  event(cluster_id: string, reason: string, message: string, o: { warning?: boolean; user?: boolean; resource?: string; time?: string } = {}) {
+    this.events.push({
+      cluster_id,
+      time: o.time ?? this.now(),
+      type: o.warning ? 'Warning' : 'Normal',
+      reason,
+      message,
+      resource_id: o.resource ?? null,
+      user: o.user ? this.user : null,
+    });
+  }
+
+  groupsOf(cluster: string): GroupRow[] {
+    return [...this.groups.values()].filter((g) => g.cluster_id === cluster);
+  }
+
+  nodesOf(cluster: string, group?: string | null): NodeRow[] {
+    return this.nodes.filter((n) => n.cluster_id === cluster && (group === undefined || n.node_group_id === group));
+  }
+
+  groupView(g: GroupRow): NodeGroup {
+    return { ...g, nodes_ready: this.nodesOf(g.cluster_id, g.id).filter((n) => n.kubernetes_ready).length };
+  }
+
+  clusterView(c: ClusterRow): Cluster {
+    const groups = this.groupsOf(c.id);
+    return {
+      ...c,
+      summary: {
+        node_groups: groups.length,
+        nodes_ready: this.nodesOf(c.id).filter((n) => n.kubernetes_ready).length,
+        nodes_desired: c.control_plane.replicas + groups.reduce((sum, g) => sum + g.scaling.desired_size, 0),
+      },
+    };
+  }
+
+  addNode(cluster: ClusterRow, group: GroupRow | null, o: Partial<Node> = {}): NodeRow {
+    const n = this.nodesOf(cluster.id, group?.id ?? null).length + 1;
+    const node: NodeRow = {
+      cluster_id: cluster.id,
+      vm_id: this.id(),
+      name: `ovks-${cluster.name}-${group?.name ?? 'cp'}-${String(this.nodes.length + 1).padStart(6, '0')}`,
+      role: group ? 'worker' : 'control-plane',
+      node_group_id: group?.id ?? null,
+      lifecycle_state: 'InService',
+      bootstrap_state: 'Ready',
+      bootstrap_message: null,
+      kubernetes_ready: true,
+      kubelet_version: `v${cluster.platform_version ?? this.versions.get(cluster.kubernetes_version)?.patch}`,
+      internal_ip: `10.0.0.${10 + this.nodes.length + n}`,
+      created_at: this.now(),
+      ...o,
+    };
+    this.nodes.push(node);
+    return node;
+  }
+
+  /** The next step of every cluster and node group that is on its way. */
+  tick() {
+    for (const c of [...this.clusters.values()]) {
+      if (c.status === 'CREATING') this.advance(c);
+      else if (c.status === 'DELETING') this.remove(c);
+      if (c.status === 'ACTIVE' || c.status === 'UPDATING') for (const g of this.groupsOf(c.id)) this.settle(c, g);
+    }
+  }
+
+  private advance(c: ClusterRow) {
+    const now = this.now();
+    const step = c.progress.find((s) => s.state === 'Running') ?? c.progress.find((s) => s.state === 'Pending');
+    if (!step) return;
+    step.started_at ??= now;
+    step.finished_at = now;
+    step.message = null;
+    step.state = step.step === 'ControlPlaneJoin' && c.control_plane.replicas === 1 ? 'Skipped' : 'Done';
+    switch (step.step) {
+      case 'LoadBalancer':
+        c.resources.load_balancer_id = this.id();
+        break;
+      case 'FloatingIP':
+        c.resources.floating_ip_id = this.id();
+        c.endpoint = 'https://203.0.113.99:6443';
+        break;
+      case 'ControlPlaneGroup':
+        c.resources.autoscaling_group_id = this.id();
+        this.addNode(c, null, { bootstrap_state: 'Waiting', lifecycle_state: 'Pending:Wait', kubernetes_ready: false, kubelet_version: null });
+        break;
+      case 'ApiAvailable':
+        c.platform_version = this.versions.get(c.kubernetes_version)?.patch ?? null;
+        for (const n of this.nodesOf(c.id, null)) Object.assign(n, { bootstrap_state: 'Ready', lifecycle_state: 'InService', kubernetes_ready: true, kubelet_version: `v${c.platform_version}` });
+        break;
+      case 'Ready':
+        c.status = 'ACTIVE';
+        this.event(c.id, 'ClusterActive', 'The cluster is ready to use');
+        return;
+    }
+    const next = c.progress.find((s) => s.state === 'Pending');
+    if (next) Object.assign(next, { state: 'Running', started_at: now });
+  }
+
+  private remove(c: ClusterRow) {
+    this.clusters.delete(c.id);
+    for (const g of this.groupsOf(c.id)) this.groups.delete(g.id);
+    this.nodes = this.nodes.filter((n) => n.cluster_id !== c.id);
+    this.events = this.events.filter((e) => e.cluster_id !== c.id);
+  }
+
+  /** One node of a group comes or goes. */
+  private settle(c: ClusterRow, g: GroupRow) {
+    const nodes = this.nodesOf(c.id, g.id);
+    if (g.status === 'DELETING') {
+      if (nodes.length) return void (this.nodes = this.nodes.filter((n) => n !== nodes[0]));
+      this.groups.delete(g.id);
+      this.event(c.id, 'NodeGroupDeleted', `The node group ${g.name} is deleted`, { resource: g.id });
+      return;
+    }
+    // a group with a problem stays as the seed has it
+    if (g.status === 'DEGRADED' || g.status === 'FAILED') return;
+    g.autoscaling_group_id ??= this.id();
+    const starting = nodes.find((n) => !n.kubernetes_ready);
+    if (starting) Object.assign(starting, { bootstrap_state: 'Ready', lifecycle_state: 'InService', kubernetes_ready: true, bootstrap_message: null, kubelet_version: `v${c.platform_version}` });
+    else if (nodes.length < g.scaling.desired_size) this.addNode(c, g, { bootstrap_state: 'Running', lifecycle_state: 'Pending:Wait', kubernetes_ready: false, kubelet_version: null });
+    else if (nodes.length > g.scaling.desired_size) this.nodes = this.nodes.filter((n) => n !== nodes[0]);
+    else if (g.status !== 'ACTIVE') {
+      g.status = 'ACTIVE';
+      this.event(c.id, 'NodeGroupActive', `All nodes of ${g.name} are ready`);
+    }
+  }
+}

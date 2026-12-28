@@ -1,0 +1,113 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import type { Cluster, ClusterCreate, NodeGroup } from '@k8s-ui/shared';
+import { buildMock, IDS, SCENARIOS } from '../src';
+
+let mock: FastifyInstance;
+let token: string;
+
+const session = async (scenario = 'default') => (await mock.inject({ method: 'POST', url: '/__mock/sessions', payload: { scenario } })).json().token as string;
+const call = (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, payload?: object, t = token) => mock.inject({ method, url: `/ovks/v1${path}`, headers: { 'x-auth-token': t }, payload });
+const tick = (n = 1) => Promise.all(Array.from({ length: n }, () => mock.inject({ method: 'POST', url: `/__mock/sessions/${token}/tick`, payload: {} })));
+const violations = async () => (await mock.inject({ method: 'GET', url: '/__mock/calls' })).json().violations;
+
+const NEW: ClusterCreate = {
+  name: 'new',
+  kubernetes_version: '1.37',
+  network: { vnic_profile_id: IDS.profile(1), subnet_id: IDS.subnet(1), external_network_id: IDS.network(6) },
+};
+const GROUP = { name: 'workers', scaling: { min_size: 1, desired_size: 2, max_size: 3 }, cpu: 2, memory_gb: 4, disk_size_gb: 40 };
+
+beforeEach(async () => {
+  mock = buildMock();
+  token = await session();
+});
+afterEach(() => mock.close());
+
+describe('mock of ovirt-k8s-service', () => {
+  it('needs a token, takes it as Bearer too', async () => {
+    expect((await mock.inject({ method: 'GET', url: '/ovks/v1/clusters' })).statusCode).toBe(401);
+    expect((await mock.inject({ method: 'GET', url: '/ovks/v1/clusters', headers: { authorization: `Bearer ${token}` } })).statusCode).toBe(200);
+  });
+
+  it('logs in with POST /v1/tokens', async () => {
+    const login = (password: string) => mock.inject({ method: 'POST', url: '/ovks/v1/tokens', payload: { username: 'admin@internal', password } });
+    expect((await login('wrong')).statusCode).toBe(401);
+    const { token: t } = (await login('secret')).json();
+    expect((await call('GET', '/info', undefined, t)).statusCode).toBe(200);
+  });
+
+  it('answers every list of every scenario inside the contract', async () => {
+    for (const s of SCENARIOS) {
+      const t = await session(s);
+      for (const path of ['/info', '/kubernetes-versions', '/clusters']) expect((await call('GET', path, undefined, t)).statusCode, `${s} ${path}`).toBe(200);
+      for (const c of (await call('GET', '/clusters', undefined, t)).json() as Cluster[])
+        for (const sub of ['', '/node-groups', '/nodes', '/events']) expect((await call('GET', `/clusters/${c.id}${sub}`, undefined, t)).statusCode, `${s} ${c.name}${sub}`).toBe(200);
+    }
+    expect(await violations()).toEqual([]);
+  });
+
+  it('has a cluster in every status and a node group that lacks nodes', async () => {
+    const clusters = (await call('GET', '/clusters')).json() as Cluster[];
+    expect(new Set(clusters.map((c) => c.status))).toEqual(new Set(['CREATING', 'ACTIVE', 'UPDATING', 'FAILED', 'DELETING']));
+    const groups = (await call('GET', `/clusters/${IDS.cluster(1)}/node-groups`)).json() as NodeGroup[];
+    expect(groups.map((g) => [g.name, g.status, g.nodes_ready])).toEqual([['general', 'ACTIVE', 3], ['db', 'DEGRADED', 1]]);
+  });
+
+  it('creates a cluster step by step, then its nodes', async () => {
+    const c = (await call('POST', '/clusters', NEW)).json() as Cluster;
+    expect(c.status).toBe('CREATING');
+    expect((await call('POST', `/clusters/${c.id}/node-groups`, GROUP)).statusCode).toBe(201);
+    expect((await call('POST', `/clusters/${c.id}/kubeconfig`, {})).statusCode).toBe(409);
+    await tick(10);
+    expect((await call('GET', `/clusters/${c.id}`)).json()).toMatchObject({ status: 'ACTIVE', platform_version: '1.37.4' });
+    expect((await call('POST', `/clusters/${c.id}/kubeconfig`, { ttl_hours: 1 })).json().expires_at).toBe('2026-12-28T13:00:00Z');
+    await tick(5);
+    expect((await call('GET', `/clusters/${c.id}`)).json().summary).toEqual({ node_groups: 1, nodes_ready: 3, nodes_desired: 3 });
+    expect((await call('DELETE', `/clusters/${c.id}`)).json().status).toBe('DELETING');
+    await tick();
+    expect((await call('GET', `/clusters/${c.id}`)).statusCode).toBe(404);
+    expect(await violations()).toEqual([]);
+  });
+
+  it('refuses a network the nodes could not use, by the field', async () => {
+    const refused = async (network: Partial<ClusterCreate['network']>) => (await call('POST', '/clusters', { ...NEW, network: { ...NEW.network, ...network } })).json().errors[0];
+    expect(await refused({ vnic_profile_id: IDS.profile(3) })).toMatchObject({ field: 'network.vnic_profile_id' });
+    expect(await refused({ subnet_id: IDS.subnet(4), vnic_profile_id: IDS.profile(4) })).toEqual({ field: 'network.subnet_id', message: 'has no router' });
+    expect(await refused({ external_network_id: IDS.network(7) })).toMatchObject({ field: 'network.external_network_id' });
+    expect(await refused({ vip_subnet_id: IDS.subnet(3) })).toMatchObject({ field: 'network.vip_subnet_id' });
+    expect(await refused({ pod_cidr: '10.0.0.0/16' })).toMatchObject({ field: 'network.pod_cidr' });
+  });
+
+  it('keeps names unique and protected clusters in place', async () => {
+    expect((await call('POST', '/clusters', { ...NEW, name: 'prod' })).statusCode).toBe(409);
+    expect((await call('DELETE', `/clusters/${IDS.cluster(1)}`)).statusCode).toBe(409);
+    await call('PATCH', `/clusters/${IDS.cluster(1)}`, { deletion_protection: false });
+    expect((await call('DELETE', `/clusters/${IDS.cluster(1)}`)).statusCode).toBe(202);
+  });
+
+  it('creates nothing with an old ovirt-autoscaling', async () => {
+    const t = await session('old-autoscaling');
+    const r = await call('POST', '/clusters', NEW, t);
+    expect(r.statusCode).toBe(502);
+    expect(r.json().detail).toContain('2.1.0 or later');
+  });
+
+  it('keeps a version clusters have', async () => {
+    expect((await call('DELETE', '/kubernetes-versions/1.35')).statusCode).toBe(409);
+    expect((await call('POST', '/kubernetes-versions', { version: '1.38', patch: '1.38.0', template_id: IDS.template(6) })).json().errors[0].field).toBe('template_id');
+    expect((await call('POST', '/kubernetes-versions', { version: '1.38', patch: '1.38.0', template_id: IDS.template(4) })).statusCode).toBe(201);
+    expect((await call('DELETE', '/kubernetes-versions/1.38')).statusCode).toBe(204);
+  });
+
+  it('refuses requests outside the contract and notes them', async () => {
+    expect((await call('POST', '/clusters', { ...NEW, size: 'big' })).statusCode).toBe(422);
+    expect(await violations()).toHaveLength(1);
+  });
+
+  it('injects faults', async () => {
+    await mock.inject({ method: 'POST', url: `/__mock/sessions/${token}/faults`, payload: { op: 'ovks:listClusters', status: 502, message: 'gone' } });
+    expect((await call('GET', '/clusters')).json()).toEqual({ detail: 'gone' });
+    expect((await call('GET', '/clusters')).statusCode).toBe(200);
+  });
+});

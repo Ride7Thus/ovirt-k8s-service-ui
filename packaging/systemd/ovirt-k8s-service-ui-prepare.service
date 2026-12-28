@@ -1,0 +1,11 @@
+[Unit]
+Description=Prepare the configuration of the oVirt Kubernetes UI container
+Documentation=https://github.com/Ride7Thus/ovirt-k8s-service-ui
+# runs again on every (re)start of ovirt-k8s-service-ui.service (Requires=)
+Before=ovirt-k8s-service-ui.service
+# writes /run/ovirt-k8s-service/auto.conf, read here when it is there
+After=ovirt-k8s-service-prepare.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/ovirt-k8s-service-ui/prepare
