@@ -84,6 +84,16 @@ describe('mock of ovirt-k8s-service', () => {
     expect(await violations()).toEqual([]);
   });
 
+  it('sets the size of a node group with autoscaling itself', async () => {
+    const [workers] = (await call('GET', `/clusters/${IDS.cluster(2)}/node-groups`)).json() as NodeGroup[];
+    const patch = async (body: object) => (await call('PATCH', `/node-groups/${workers.id}`, body)).json();
+    expect(workers).toMatchObject({ autoscaling: true, scaling: { min_size: 1, desired_size: 2, max_size: 4 } });
+    expect((await patch({ scaling: { desired_size: 3 } })).errors[0].field).toBe('scaling.desired_size');
+    expect((await patch({ scaling: { max_size: 1 } })).scaling).toEqual({ min_size: 1, desired_size: 1, max_size: 1 });
+    expect(await patch({ autoscaling: false, scaling: { max_size: 5, desired_size: 4 } })).toMatchObject({ autoscaling: false, scaling: { desired_size: 4 } });
+    expect(await violations()).toEqual([]);
+  });
+
   it('refuses a network the nodes could not use, by the field', async () => {
     const refused = async (network: Partial<ClusterCreate['network']>) => (await call('POST', '/clusters', { ...NEW, network: { ...NEW.network, ...network } })).json().errors[0];
     expect(await refused({ vnic_profile_id: IDS.profile(3) })).toMatchObject({ field: 'network.vnic_profile_id' });

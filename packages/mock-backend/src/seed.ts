@@ -133,6 +133,7 @@ function addGroup(s: Session, n: number, cluster: { id: string; kubernetes_versi
     status: 'ACTIVE' as const,
     status_reason: null,
     scaling: { min_size: scaling[0], desired_size: scaling[1], max_size: scaling[2] },
+    autoscaling: false,
     cpu: 4,
     memory_gb: 8,
     disk_size_gb: 60,
@@ -200,7 +201,7 @@ function clusters(s: Session) {
   s.event(prod.id, 'KubeconfigIssued', 'A kubeconfig was issued, valid until 2026-12-29T10:30:00Z', { user: true, time: ago(90) });
 
   const staging = addCluster(s, 2, 'staging', 'ACTIVE', 60 * DAY, { kubernetes_version: '1.35' });
-  const workers = addGroup(s, 3, staging, 'workers', 60 * DAY - 5, [1, 2, 4]);
+  const workers = addGroup(s, 3, staging, 'workers', 60 * DAY - 5, [1, 2, 4], { autoscaling: true });
   node(staging, null, 60 * DAY - 2);
   for (let i = 0; i < 2; i++) node(staging, workers, 60 * DAY - 20 - i);
 

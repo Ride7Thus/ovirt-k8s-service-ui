@@ -98,6 +98,36 @@ test.describe('Node groups', () => {
     await expect(page.getByTestId('list-node-groups').getByRole('row').filter({ hasText: 'general' })).toContainText('Updating');
   });
 
+  test('autoscaling: the size follows the pods', async ({ page, openApp }) => {
+    await openApp(at(2));
+    const workers = page.getByTestId('list-node-groups').getByRole('row').filter({ hasText: 'workers' });
+    await expect(workers).toContainText('Autoscaling');
+    await selectRow(page, 'node-groups', 'workers');
+    await expect(page.getByTestId('action-scale')).toBeDisabled();
+    await page.getByTestId('list-node-groups').getByTestId('action-edit').click();
+    const d = dialog(page, 'group');
+    await expect(d.locator('#group-desired')).toBeDisabled();
+    await expect(d).toContainText('Follows the pods');
+    // the size of now is outside: the service moves it
+    await d.locator('#group-max').fill('1');
+    await expect(d.getByTestId('dialog-ok')).toBeEnabled();
+    await d.locator('#group-max').fill('8');
+    await shot(page, S, '09-autoscaling');
+    let sent = page.waitForRequest((r) => r.method() === 'PATCH');
+    await d.getByTestId('dialog-ok').click();
+    expect((await sent).postDataJSON()).toEqual({ scaling: { max_size: 8 } });
+    await expect(workers).toContainText('1 – 8');
+
+    await page.getByTestId('list-node-groups').getByTestId('action-edit').click();
+    await d.locator('#group-autoscaling').uncheck();
+    await d.locator('#group-desired').fill('3');
+    sent = page.waitForRequest((r) => r.method() === 'PATCH');
+    await d.getByTestId('dialog-ok').click();
+    expect((await sent).postDataJSON()).toEqual({ scaling: { desired_size: 3 }, autoscaling: false });
+    await expect(workers).not.toContainText('Autoscaling');
+    await expect(page.getByTestId('action-scale')).toBeEnabled();
+  });
+
   test('upgrade: only where the catalog has another image', async ({ page, openApp }) => {
     const token = await openApp(at(1));
     const general = page.getByTestId('list-node-groups').getByRole('row').filter({ hasText: 'pool=general' });

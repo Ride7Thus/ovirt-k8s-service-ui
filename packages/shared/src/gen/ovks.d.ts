@@ -817,6 +817,8 @@ export interface components {
             /** Format: int32 */
             max_size: number;
         };
+        /** @description By default false. `desired_size` follows the pods, from `min_size` to `max_size`: a cluster-autoscaler adds nodes for pods without room and removes nodes that are hardly used. Nobody else can set it then. */
+        Autoscaling: boolean;
         /** @description What is left out stays as it is */
         ScalingUpdate: {
             /** Format: int32 */
@@ -849,6 +851,7 @@ export interface components {
              */
             os?: string | null;
             scaling: components["schemas"]["Scaling"];
+            autoscaling?: components["schemas"]["Autoscaling"];
             /**
              * Format: int32
              * @description vCPUs
@@ -877,6 +880,7 @@ export interface components {
         /** @description What is left out stays as it is; labels and taints are replaced as a whole. */
         NodeGroupUpdate: {
             scaling?: components["schemas"]["ScalingUpdate"];
+            autoscaling?: components["schemas"]["Autoscaling"];
             /** Format: int32 */
             cpu?: number;
             /** Format: int32 */
@@ -909,6 +913,8 @@ export interface components {
             status: components["schemas"]["NodeGroupStatus"];
             status_reason: string | null;
             scaling: components["schemas"]["Scaling"];
+            /** @description `desired_size` follows the pods */
+            autoscaling: boolean;
             /** Format: int32 */
             nodes_ready: number;
             /** Format: int32 */

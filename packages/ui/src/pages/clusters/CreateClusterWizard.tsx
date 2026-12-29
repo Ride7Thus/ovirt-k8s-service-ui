@@ -467,6 +467,7 @@ export function CreateClusterWizard({ onClose, onCreated }: { onClose: () => voi
               ...(g
                 ? ([
                     [t('cluster.nodes'), t('wizard.scaling', { desired: g.scaling.desired_size, min: g.scaling.min_size, max: g.scaling.max_size })],
+                    [t('group.autoscaling'), <YesNo key="a" value={!!g.autoscaling} />],
                     ...(g.os ? [[`${t('cluster.os')} (${g.name})`, g.os]] : []),
                     [t('group.size'), sizeText(g, t)],
                     ...(g.ovirt_cluster_id ? [[`${t('cluster.ovirtCluster')} (${g.name})`, named(g.ovirt_cluster_id, engine.names.get(g.ovirt_cluster_id))]] : []),

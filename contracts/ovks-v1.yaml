@@ -1442,6 +1442,11 @@ components:
         min_size: {type: integer, format: int32, minimum: 0}
         desired_size: {type: integer, format: int32, minimum: 0}
         max_size: {type: integer, format: int32, minimum: 1}
+    Autoscaling:
+      type: boolean
+      description: >-
+        By default false. `desired_size` follows the pods, from `min_size` to `max_size`: a cluster-autoscaler adds nodes
+        for pods without room and removes nodes that are hardly used. Nobody else can set it then.
     ScalingUpdate:
       type: object
       additionalProperties: false
@@ -1507,6 +1512,7 @@ components:
             the one of the cluster. It cannot be changed later.
           example: debian-13
         scaling: {$ref: '#/components/schemas/Scaling'}
+        autoscaling: {$ref: '#/components/schemas/Autoscaling'}
         cpu: {type: integer, format: int32, minimum: 1, description: vCPUs}
         memory_gb: {type: integer, format: int32, minimum: 1}
         disk_size_gb:
@@ -1532,6 +1538,7 @@ components:
       description: What is left out stays as it is; labels and taints are replaced as a whole.
       properties:
         scaling: {$ref: '#/components/schemas/ScalingUpdate'}
+        autoscaling: {$ref: '#/components/schemas/Autoscaling'}
         cpu: {type: integer, format: int32, minimum: 1}
         memory_gb: {type: integer, format: int32, minimum: 1}
         disk_size_gb: {type: integer, format: int32, minimum: 1}
@@ -1554,6 +1561,7 @@ components:
         - status
         - status_reason
         - scaling
+        - autoscaling
         - nodes_ready
         - cpu
         - memory_gb
@@ -1578,6 +1586,7 @@ components:
         status: {$ref: '#/components/schemas/NodeGroupStatus'}
         status_reason: {type: string, nullable: true}
         scaling: {$ref: '#/components/schemas/Scaling'}
+        autoscaling: {type: boolean, description: '`desired_size` follows the pods'}
         nodes_ready: {type: integer, format: int32}
         cpu: {type: integer, format: int32}
         memory_gb: {type: integer, format: int32}

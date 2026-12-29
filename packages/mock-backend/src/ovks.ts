@@ -283,6 +283,7 @@ const HANDLERS: Record<string, Handler> = {
       status_reason: null,
       autoscaling_group_id: null,
       ...b,
+      autoscaling: b.autoscaling ?? false,
       os,
       kubernetes_version: cluster.kubernetes_version,
       platform_version: image.patch,
@@ -303,6 +304,10 @@ const HANDLERS: Record<string, Handler> = {
     if (row.status === 'DELETING') throw new HttpError(409, 'The node group is being deleted');
     const b = c.body as NodeGroupUpdate;
     const scaling = { ...row.scaling, ...b.scaling };
+    if (row.autoscaling && b.autoscaling !== false) {
+      if (scaling.desired_size !== row.scaling.desired_size) throw invalid('scaling.desired_size', 'follows the pods: turn autoscaling off to set it');
+      if (scaling.min_size <= scaling.max_size) scaling.desired_size = Math.min(Math.max(scaling.desired_size, scaling.min_size), scaling.max_size);
+    }
     checkGroup(b, scaling);
     const resized = (['cpu', 'memory_gb', 'disk_size_gb'] as const).some((k) => b[k] !== undefined && b[k] !== row[k]);
     Object.assign(row, b, { scaling, taints: b.taints ? taintsOf(b.taints) : row.taints, updated_at: s.now() });

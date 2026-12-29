@@ -55,7 +55,17 @@ export function NodeGroupsTab({ cluster }: { cluster: Cluster }) {
       render: (g) => <Capacity ready={g.nodes_ready} desired={g.scaling.desired_size} max={g.scaling.max_size} testId={`capacity-${g.name}`} />,
       sort: (g) => g.scaling.desired_size,
     },
-    { key: 'limits', title: t('group.limits'), render: (g) => `${g.scaling.min_size} – ${g.scaling.max_size}`, sort: (g) => g.scaling.max_size, nowrap: true },
+    { key: 'limits', title: t('group.limits'), render: (g) => (
+        <>
+          {g.scaling.min_size} – {g.scaling.max_size}
+          {g.autoscaling && (
+            <div>
+              <Tag color="green">{t('group.autoscaling')}</Tag>
+            </div>
+          )}
+        </>
+      ),
+       sort: (g) => g.scaling.max_size, nowrap: true },
     {
       key: 'image',
       title: t('group.image'),
@@ -121,7 +131,7 @@ export function NodeGroupsTab({ cluster }: { cluster: Cluster }) {
                 {t('common.new')}
               </Button>
               {action('edit', t('common.edit'))}
-              {action('scale', t('group.scale'))}
+              {action('scale', t('group.scale'), !sel?.autoscaling)}
               {action('upgrade', t('group.upgrade'), sel?.upgrade_available)}
               {action('remove', t('common.remove'))}
             </>
@@ -167,7 +177,7 @@ function GroupDialog({
   const { t } = useT();
   const api = useApi();
   const [f, setF] = useState(() => form ?? groupForm(group));
-  const errors = groupErrors(f, t, group ? [] : taken);
+  const errors = groupErrors(f, t, group ? [] : taken, group);
   const changes = group && groupChanges(f, group);
 
   const save = useApiMutation(
@@ -188,7 +198,7 @@ function GroupDialog({
       canSubmit={isValid(errors) && (!changes || Object.keys(changes).length > 0)}
     >
       {!group && cluster.status === 'CREATING' && <Alert variant="info" isInline isPlain title={t('group.later')} data-testid="group-later" />}
-      <GroupFields form={f} onChange={setF} errors={errors} cluster={{ os: cluster.os, images }} existing={!!group} />
+      <GroupFields form={f} onChange={setF} errors={errors} cluster={{ os: cluster.os, images }} existing={group} />
       {changes && isResized(changes) && <Alert variant="warning" isInline title={t('group.replaces')} data-testid="group-replaces" />}
     </FormModal>
   );

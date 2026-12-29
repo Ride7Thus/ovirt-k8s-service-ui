@@ -1,5 +1,5 @@
 // The fields of a node group, for its dialog and for the wizard of a cluster.
-import { ExpandableSection, FormGroup, FormSelect, FormSelectOption, FlexItem, TextInput } from '@patternfly/react-core';
+import { Checkbox, ExpandableSection, FormGroup, FormSelect, FormSelectOption, FlexItem, TextInput } from '@patternfly/react-core';
 import { useState } from 'react';
 import {
   checkLabels,
@@ -30,6 +30,7 @@ export interface GroupForm {
   min: string;
   desired: string;
   max: string;
+  autoscaling: boolean;
   cpu: string;
   memory: string;
   disk: string;
@@ -41,13 +42,14 @@ export interface GroupForm {
 }
 
 export function groupForm(g?: NodeGroup): GroupForm {
-  if (!g) return { name: 'default', os: '', min: '1', desired: '2', max: '5', cpu: '4', memory: '8', disk: '60', labels: [], taints: [], ovirtCluster: '', vnicProfile: '' };
+  if (!g) return { name: 'default', os: '', min: '1', desired: '2', max: '5', autoscaling: false, cpu: '4', memory: '8', disk: '60', labels: [], taints: [], ovirtCluster: '', vnicProfile: '' };
   return {
     name: g.name,
     os: g.os,
     min: String(g.scaling.min_size),
     desired: String(g.scaling.desired_size),
     max: String(g.scaling.max_size),
+    autoscaling: g.autoscaling,
     cpu: String(g.cpu),
     memory: String(g.memory_gb),
     disk: String(g.disk_size_gb),
@@ -60,14 +62,19 @@ export function groupForm(g?: NodeGroup): GroupForm {
 
 const sizes = (f: GroupForm): Sizes => ({ min_size: Number(f.min), desired_size: Number(f.desired), max_size: Number(f.max) });
 
+/** Whether the service sets the desired size already: nobody else can then. */
+export const follows = (f: GroupForm, g?: NodeGroup) => !!g?.autoscaling && f.autoscaling;
+
 /** The texts of what is wrong, by the field; empty when the group can be sent. */
-export function groupErrors(f: GroupForm, t: T, taken: string[] = []) {
+export function groupErrors(f: GroupForm, t: T, taken: string[] = [], g?: NodeGroup) {
   const text = (p: Problem | undefined) => p && problemText(p, t);
   const errors: Partial<Record<keyof GroupForm, string>> = {};
   errors.name = text(checkName(f.name)) ?? (taken.includes(f.name) ? t('group.nameTaken') : undefined);
   for (const k of ['min', 'desired'] as const) if (!f[k]) errors[k] = t('common.required');
   for (const k of ['max', 'cpu', 'memory', 'disk'] as const) if (!(Number(f[k]) >= 1)) errors[k] = t('common.positive');
-  const scaling = checkScaling(sizes(f));
+  const s = sizes(f);
+  // the service moves it between the new limits
+  const scaling = checkScaling(follows(f, g) ? { ...s, desired_size: s.max_size } : s);
   if (scaling && !errors.min && !errors.desired && !errors.max) errors[scaling.field === 'max_size' ? 'max' : 'desired'] = text(scaling.problem);
   errors.labels = text(checkLabels(f.labels).problem);
   errors.taints = text(checkTaints(f.taints).problem);
@@ -83,6 +90,7 @@ export function groupBody(f: GroupForm): NodeGroupCreate {
     name: f.name,
     os: f.os || null,
     scaling: sizes(f),
+    autoscaling: f.autoscaling,
     cpu: Number(f.cpu),
     memory_gb: Number(f.memory),
     disk_size_gb: Number(f.disk),
@@ -99,8 +107,9 @@ const SIZE = ['cpu', 'memory_gb', 'disk_size_gb'] as const;
 export function groupChanges(f: GroupForm, g: NodeGroup): NodeGroupUpdate {
   const b = groupBody(f);
   const u: NodeGroupUpdate = {};
-  const scaling = Object.fromEntries(Object.entries(b.scaling).filter(([k, v]) => g.scaling[k as keyof Sizes] !== v));
+  const scaling = Object.fromEntries(Object.entries(b.scaling).filter(([k, v]) => g.scaling[k as keyof Sizes] !== v && !(k === 'desired_size' && follows(f, g))));
   if (Object.keys(scaling).length) u.scaling = scaling;
+  if (f.autoscaling !== g.autoscaling) u.autoscaling = f.autoscaling;
   for (const k of SIZE) if (b[k] !== g[k]) u[k] = b[k];
   const plain = (taints: Taint[] = []) => JSON.stringify(taints.map((x) => [x.key, x.value ?? '', x.effect]));
   if (JSON.stringify(b.labels) !== JSON.stringify(g.labels)) u.labels = b.labels;
@@ -124,20 +133,20 @@ export function GroupFields({
   errors: ReturnType<typeof groupErrors>;
   /** what its nodes can have: the operating system of the cluster, and the images of its version */
   cluster: { os: string; images: KubernetesVersion['images'] };
-  existing?: boolean;
+  existing?: NodeGroup;
 }) {
   const { t } = useT();
   const engine = useEngine();
   const [advanced, setAdvanced] = useState(!!(f.ovirtCluster || f.vnicProfile));
   const set = (patch: Partial<GroupForm>) => onChange({ ...f, ...patch });
   const number = (k: 'min' | 'desired' | 'max' | 'cpu' | 'memory' | 'disk', help?: string) => (
-    <NumberField id={`group-${k}`} label={t(`group.${k}`)} value={f[k]} onChange={(v) => set({ [k]: v })} error={errors[k]} help={help} isRequired />
+    <NumberField id={`group-${k}`} label={t(`group.${k}`)} value={f[k]} onChange={(v) => set({ [k]: v })} error={errors[k]} help={help} isRequired isDisabled={k === 'desired' && follows(f, existing)} />
   );
   return (
     <>
-      <TextField id="group-name" label={t('common.name')} value={f.name} onChange={(name) => set({ name })} error={errors.name} help={existing ? undefined : t('rule.name')} isRequired isDisabled={existing} />
+      <TextField id="group-name" label={t('common.name')} value={f.name} onChange={(name) => set({ name })} error={errors.name} help={existing ? undefined : t('rule.name')} isRequired isDisabled={!!existing} />
       <FormGroup label={t('cluster.os')} fieldId="group-os">
-        <FormSelect id="group-os" value={f.os} onChange={(_e, os) => set({ os })} isDisabled={existing} style={{ maxWidth: 320 }}>
+        <FormSelect id="group-os" value={f.os} onChange={(_e, os) => set({ os })} isDisabled={!!existing} style={{ maxWidth: 320 }}>
           {existing ? (
             <FormSelectOption value={f.os} label={f.os} />
           ) : (
@@ -149,8 +158,11 @@ export function GroupFields({
         </FormSelect>
         {!existing && fieldHelp(t('group.osHelp'))}
       </FormGroup>
+      <FormGroup fieldId="group-autoscaling">
+        <Checkbox id="group-autoscaling" label={t('group.autoscaling')} description={t('group.autoscalingHelp')} isChecked={f.autoscaling} onChange={(_e, autoscaling) => set({ autoscaling })} />
+      </FormGroup>
       {number('min')}
-      {number('desired')}
+      {number('desired', f.autoscaling ? t(follows(f, existing) ? 'group.desiredFollows' : 'group.desiredStart') : undefined)}
       {number('max')}
       {number('cpu')}
       {number('memory')}
