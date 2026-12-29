@@ -14,12 +14,14 @@ import {
   sshKeys,
   type ClusterCreate,
   type ClusterUpdate,
+  type KubernetesVersion,
   type KubernetesVersionCreate,
   type KubernetesVersionUpdate,
+  type NodeImageUpdate,
   type NodeGroupCreate,
   type NodeGroupUpdate,
 } from '@k8s-ui/shared';
-import { HttpError, invalid, STEPS, type Session } from './state';
+import { HttpError, invalid, STEPS, withDefault, type Session } from './state';
 
 export interface Call {
   params: Record<string, string>;
@@ -59,6 +61,8 @@ function checkTemplate(s: Session, id: string) {
   if (!t) throw invalid('template_id', 'does not exist');
   if (t.status !== 'ok') throw invalid('template_id', `the template is not ready: its status is ${t.status}`);
 }
+
+const systems = (v: KubernetesVersion) => v.images.map((i) => i.os).join(', ');
 
 function checkPatchOf(version: string, patch: string) {
   if (checkPatch(version, patch)) throw invalid('patch', `must be a release of ${version}`);
@@ -132,16 +136,37 @@ const HANDLERS: Record<string, Handler> = {
     checkPatchOf(b.version, b.patch);
     checkTemplate(s, b.template_id);
     if (s.versions.has(b.version)) throw new HttpError(409, 'This version is in the catalog already');
-    const row = { status: 'available' as const, ...b };
+    const row = withDefault({ version: b.version, status: b.status ?? 'available', default_os: b.os, images: [{ os: b.os, patch: b.patch, template_id: b.template_id }] });
     s.versions.set(b.version, row);
     return { status: 201, body: row };
   },
   updateKubernetesVersion: (s, c) => {
     const row = versionOf(s, c);
     const b = c.body as KubernetesVersionUpdate;
-    if (b.patch) checkPatchOf(row.version, b.patch);
-    if (b.template_id && b.template_id !== row.template_id) checkTemplate(s, b.template_id);
-    return ok(Object.assign(row, b));
+    if (b.default_os && !row.images.some((i) => i.os === b.default_os)) throw invalid('default_os', `the version has no image of it, only of: ${systems(row)}`);
+    const changed = withDefault({ ...row, ...b });
+    s.versions.set(row.version, changed);
+    return ok(changed);
+  },
+  putKubernetesVersionImage: (s, c) => {
+    const row = versionOf(s, c);
+    const b = c.body as NodeImageUpdate;
+    const { os } = c.params;
+    checkPatchOf(row.version, b.patch);
+    if (row.images.find((i) => i.os === os)?.template_id !== b.template_id) checkTemplate(s, b.template_id);
+    const images = [...row.images.filter((i) => i.os !== os), { os, ...b }].sort((x, y) => (x.os < y.os ? -1 : 1));
+    const changed = withDefault({ ...row, images });
+    s.versions.set(row.version, changed);
+    return ok(changed);
+  },
+  deleteKubernetesVersionImage: (s, c) => {
+    const row = versionOf(s, c);
+    const { os } = c.params;
+    if (!row.images.some((i) => i.os === os)) throw new HttpError(404, 'The version has no such image');
+    if (row.default_os === os || [...s.clusters.values()].some((x) => x.kubernetes_version === row.version && x.os === os))
+      throw new HttpError(409, 'A cluster has this image, or it is the default one of the version');
+    s.versions.set(row.version, { ...row, images: row.images.filter((i) => i.os !== os) });
+    return { status: 204 };
   },
   deleteKubernetesVersion: (s, c) => {
     const row = versionOf(s, c);
@@ -163,6 +188,8 @@ const HANDLERS: Record<string, Handler> = {
     const version = s.versions.get(b.kubernetes_version);
     if (!version) throw invalid('kubernetes_version', 'is not in the catalog');
     if (version.status !== 'available') throw invalid('kubernetes_version', `is ${version.status}: new clusters cannot have it`);
+    const os = b.os ?? version.default_os;
+    if (!version.images.some((i) => i.os === os)) throw invalid('os', `Kubernetes ${version.version} has no image of it, only of: ${systems(version)}`);
     checkNetwork(s, b.network, pods, services);
     if ([...s.clusters.values()].some((x) => x.name === b.name)) throw new HttpError(409, 'There is a cluster with this name');
     const now = s.now();
@@ -172,6 +199,7 @@ const HANDLERS: Record<string, Handler> = {
       status: 'CREATING' as const,
       status_reason: null,
       kubernetes_version: b.kubernetes_version,
+      os,
       platform_version: null,
       endpoint: null,
       certificate_authority_data: null,

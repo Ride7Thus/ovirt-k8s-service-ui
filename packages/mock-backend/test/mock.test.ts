@@ -94,10 +94,24 @@ describe('mock of ovirt-k8s-service', () => {
   });
 
   it('keeps a version clusters have', async () => {
+    const image = (n: number, patch = '1.38.0') => ({ patch, template_id: IDS.template(n) });
     expect((await call('DELETE', '/kubernetes-versions/1.35')).statusCode).toBe(409);
-    expect((await call('POST', '/kubernetes-versions', { version: '1.38', patch: '1.38.0', template_id: IDS.template(6) })).json().errors[0].field).toBe('template_id');
-    expect((await call('POST', '/kubernetes-versions', { version: '1.38', patch: '1.38.0', template_id: IDS.template(4) })).statusCode).toBe(201);
+    expect((await call('POST', '/kubernetes-versions', { version: '1.38', os: 'rocky-9', ...image(6) })).json().errors[0].field).toBe('template_id');
+    expect((await call('POST', '/kubernetes-versions', { version: '1.38', os: 'rocky-9', ...image(4) })).statusCode).toBe(201);
     expect((await call('DELETE', '/kubernetes-versions/1.38')).statusCode).toBe(204);
+  });
+
+  it('has an image of each operating system', async () => {
+    const image = { patch: '1.36.9', template_id: IDS.template(7) };
+    expect((await call('PATCH', '/kubernetes-versions/1.36', { default_os: 'debian-13' })).json().errors[0].field).toBe('default_os');
+    const added = await call('PUT', '/kubernetes-versions/1.36/images/debian-13', image);
+    expect(added.json()).toMatchObject({ patch: '1.36.8', default_os: 'rocky-9', images: [{ os: 'debian-13', ...image }, { os: 'rocky-9' }] });
+    expect((await call('PATCH', '/kubernetes-versions/1.36', { default_os: 'debian-13' })).json()).toMatchObject(image);
+    expect((await call('DELETE', '/kubernetes-versions/1.36/images/debian-13')).statusCode).toBe(409);
+    expect((await call('POST', '/clusters', { ...NEW, name: 'other-os', kubernetes_version: '1.36', os: 'ubuntu-24.04' })).json().errors[0].field).toBe('os');
+    expect((await call('PATCH', '/kubernetes-versions/1.36', { default_os: 'rocky-9' })).statusCode).toBe(200);
+    expect((await call('DELETE', '/kubernetes-versions/1.36/images/debian-13')).statusCode).toBe(204);
+    expect((await call('DELETE', '/kubernetes-versions/1.36/images/debian-13')).statusCode).toBe(404);
   });
 
   it('refuses requests outside the contract and notes them', async () => {

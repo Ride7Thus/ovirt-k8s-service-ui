@@ -9,9 +9,13 @@ test.describe('Kubernetes versions', () => {
     await openApp('/versions');
     const rows = page.getByTestId('list-versions').getByRole('row');
     await expect(rows.nth(1)).toContainText('1.37.4');
-    await expect(rows.nth(1)).toContainText('ovks-node-1.37.4-4f88f420');
-    await expect(page.getByTestId('used-1.37')).toHaveText('4');
-    await expect(rows.nth(3)).toContainText('Deprecated');
+    const image = (os: string) => rows.filter({ hasText: '1.37.4' }).filter({ has: page.getByTestId(`used-1.37-${os}`) });
+    await expect(image('rocky-9')).toContainText('rocky-9 (default)');
+    await expect(image('rocky-9')).toContainText('ovks-node-1.37.4-rocky-9-4f88f420');
+    await expect(image('debian-13')).toContainText('ovks-node-1.37.4-debian-13-c0a81e35');
+    await expect(page.getByTestId('used-1.37-rocky-9')).toHaveText('4');
+    await expect(page.getByTestId('used-1.37-debian-13')).toHaveText('0');
+    await expect(rows.nth(4)).toContainText('Deprecated');
     await selectRow(page, 'versions', '1.35.12');
     await expect(page.getByTestId('action-remove')).toBeDisabled();
     await shot(page, S, '01-list');
@@ -22,8 +26,14 @@ test.describe('Kubernetes versions', () => {
     await page.getByTestId('action-new').click();
     const d = dialog(page, 'version');
     await d.locator('#version-version').fill('1.37');
-    await expect(d.getByTestId('error-version-version')).toHaveText('This version is in the catalog already');
+    await d.locator('#version-os').fill('Debian 13');
+    await expect(d.getByTestId('error-version-os')).toContainText('e.g. debian-13');
+    await d.locator('#version-os').fill('debian-13');
+    await expect(d.getByTestId('error-version-os')).toHaveText('This version is in the catalog already with this operating system');
+    await expect(d.locator('#version-default')).not.toBeChecked();
     await d.locator('#version-version').fill('1.38');
+    await expect(d.locator('#version-default')).toBeChecked();
+    await expect(d.locator('#version-default')).toBeDisabled();
     await d.locator('#version-patch').fill('1.37.4');
     await expect(d.getByTestId('error-version-patch')).toContainText('A release of 1.38');
     await expect(d.getByTestId('dialog-ok')).toBeDisabled();
@@ -35,7 +45,14 @@ test.describe('Kubernetes versions', () => {
     await d.locator('#version-template').selectOption(IDS.template(4));
     await d.getByTestId('dialog-ok').click();
     await expect(page.getByTestId('list-versions').getByRole('row').nth(1)).toContainText('1.38.0');
-    expect((await mockState(token)).versions.find((v) => v.version === '1.38')).toEqual({ version: '1.38', patch: '1.38.0', template_id: IDS.template(4), status: 'available' });
+    expect((await mockState(token)).versions.find((v) => v.version === '1.38')).toEqual({
+      version: '1.38',
+      status: 'available',
+      default_os: 'debian-13',
+      patch: '1.38.0',
+      template_id: IDS.template(4),
+      images: [{ os: 'debian-13', patch: '1.38.0', template_id: IDS.template(4) }],
+    });
     await selectRow(page, 'versions', '1.38.0');
     await page.getByTestId('action-remove').click();
     await shot(page, S, '03-remove');
@@ -52,11 +69,36 @@ test.describe('Kubernetes versions', () => {
     await d.locator('#version-status').selectOption('deprecated');
     await expect(d.getByTestId('version-nodes-stay')).toHaveCount(0);
     await d.locator('#version-template').selectOption(IDS.template(4));
-    await expect(d.getByTestId('version-nodes-stay')).toContainText('The nodes there are do not change.');
+    await expect(d.getByTestId('version-nodes-stay')).toContainText('The node groups there are keep their template.');
     await shot(page, S, '04-edit');
-    const sent = page.waitForRequest((r) => r.method() === 'PATCH');
+    const image = page.waitForRequest((r) => r.method() === 'PUT');
+    const version = page.waitForRequest((r) => r.method() === 'PATCH');
     await d.getByTestId('dialog-ok').click();
-    expect((await sent).postDataJSON()).toEqual({ template_id: IDS.template(4), status: 'deprecated' });
+    expect((await image).postDataJSON()).toEqual({ patch: '1.36.8', template_id: IDS.template(4) });
+    expect((await version).postDataJSON()).toEqual({ status: 'deprecated' });
+  });
+
+  test('another operating system, made the default one', async ({ page, openApp }) => {
+    const token = await openApp('/versions');
+    await page.getByTestId('action-new').click();
+    const d = dialog(page, 'version');
+    await d.locator('#version-version').fill('1.36');
+    await d.locator('#version-os').fill('debian-13');
+    await d.locator('#version-patch').fill('1.36.8');
+    await d.locator('#version-template').selectOption(IDS.template(4));
+    await d.locator('#version-default').check();
+    await shot(page, S, '07-new-os');
+    await d.getByTestId('dialog-ok').click();
+    await expect(d).toHaveCount(0);
+    expect((await mockState(token)).versions.find((v) => v.version === '1.36')).toMatchObject({ default_os: 'debian-13', template_id: IDS.template(4) });
+    // the default one stays, the other one may go
+    await selectRow(page, 'versions', 'debian-13 (default)');
+    await expect(page.getByTestId('action-remove')).toBeDisabled();
+    await selectRow(page, 'versions', 'ovks-node-1.37.4-debian-13');
+    await page.getByTestId('action-remove').click();
+    await dialog(page, 'version-remove').getByTestId('dialog-ok').click();
+    await expect(page.getByTestId('list-versions')).not.toContainText('ovks-node-1.37.4-debian-13');
+    expect((await mockState(token)).versions.find((v) => v.version === '1.37')!.images).toHaveLength(1);
   });
 
   test('empty', async ({ page, openApp }) => {

@@ -87,6 +87,7 @@ function General({ cluster: c }: { cluster: Cluster }) {
             [t('common.id'), <Copy key="id" text={c.id} />],
             [t('common.status'), <ClusterState key="s" cluster={c} />],
             [t('cluster.version'), c.platform_version ? `${c.kubernetes_version} (${c.platform_version})` : c.kubernetes_version],
+            [t('cluster.os'), c.os],
             [t('cluster.endpoint'), c.endpoint ? <Copy key="e" text={c.endpoint} testId="endpoint" /> : <Muted>—</Muted>],
             [
               t('cluster.ca'),

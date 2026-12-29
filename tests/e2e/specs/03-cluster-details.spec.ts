@@ -16,6 +16,7 @@ test.describe('Cluster', () => {
     await expect(rejected).toContainText('Check that nobody started a copy of a node');
     const fields = page.getByTestId('fields').first();
     await expect(fields).toContainText('1.37 (1.37.4)');
+    await expect(fields).toContainText('rocky-9');
     await expect(fields).toContainText('k8s-vip-v4 — 10.0.1.0/24');
     await expect(fields).toContainText('internet');
     await expect(fields).toContainText('admin@example');

@@ -85,7 +85,7 @@ describe('the catalogs', () => {
     expect(c.clusters.map((x) => x.name)).toEqual(['Default', 'Edge']);
     expect(c.vnicProfiles.find((x) => x.name === 'k8s-nodes-limited')).toMatchObject({ network: 'k8s-nodes' });
     // without Blank
-    expect(c.templates).toHaveLength(6);
+    expect(c.templates).toHaveLength(7);
     expect(c.templates.find((x) => x.name === 'web-template')).toMatchObject({ version: '2', cluster: 'Edge', status: 'ok' });
   });
 

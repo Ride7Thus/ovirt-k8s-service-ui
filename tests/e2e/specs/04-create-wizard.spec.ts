@@ -34,7 +34,13 @@ test.describe('Create cluster', () => {
     await expect(next(page)).toBeDisabled();
     await page.locator('#wiz-name').fill('web');
     // the newest, and none that is deprecated
-    await expect(page.locator('#wiz-version option')).toHaveText(['1.37 (1.37.4)', '1.36 (1.36.8)']);
+    await expect(page.locator('#wiz-version option')).toHaveText(['1.37', '1.36']);
+    await expect(page.locator('#wiz-os')).toHaveValue('rocky-9');
+    await page.locator('#wiz-os').selectOption('debian-13');
+    await page.locator('#wiz-version').selectOption('1.36');
+    await expect(page.locator('#wiz-os option')).toHaveText(['rocky-9 (Kubernetes 1.36.8)']);
+    await page.locator('#wiz-version').selectOption('1.37');
+    await page.locator('#wiz-os').selectOption('debian-13');
     await page.getByTestId('wiz-tags-add').click();
     await page.locator('#wiz-tags-key-0').fill('env');
     await page.locator('#wiz-tags-value-0').fill('test');
@@ -79,6 +85,7 @@ test.describe('Create cluster', () => {
     const c = state.clusters.find((x) => x.name === 'web')!;
     expect(c).toMatchObject({
       kubernetes_version: '1.37',
+      os: 'debian-13',
       tags: { env: 'test' },
       ssh_authorized_keys: [KEY],
       ovirt_cluster_id: null,

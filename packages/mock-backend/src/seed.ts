@@ -1,7 +1,7 @@
 // What a session starts with. `default` has a cluster in every status, with
 // problems and without, a DEGRADED node group and a node of every kind.
 import type { Cluster, ClusterStep, HealthIssue, Node, NodeGroup } from '@k8s-ui/shared';
-import { NOW, STEPS, type Session } from './state';
+import { NOW, STEPS, withDefault, type Session } from './state';
 
 export const SCENARIOS = ['default', 'empty', 'no-versions', 'old-autoscaling', 'unavailable'] as const;
 export type Scenario = (typeof SCENARIOS)[number];
@@ -39,12 +39,13 @@ function engineAndProvider(s: Session) {
   });
   s.engine.vnicProfiles.push({ id: IDS.profile(9), name: 'k8s-nodes-limited', network: 'k8s-nodes' });
   s.engine.templates.push(
-    { id: IDS.template(1), name: 'ovks-node-1.37.4-4f88f420', cluster: 'Default', status: 'ok' },
-    { id: IDS.template(2), name: 'ovks-node-1.36.8-91c2ab07', cluster: 'Default', status: 'ok' },
-    { id: IDS.template(3), name: 'ovks-node-1.35.12-0b7de511', cluster: 'Default', status: 'ok' },
-    { id: IDS.template(4), name: 'ovks-node-1.38.0-77ad0e92', cluster: 'Default', status: 'ok' },
+    { id: IDS.template(1), name: 'ovks-node-1.37.4-rocky-9-4f88f420', cluster: 'Default', status: 'ok' },
+    { id: IDS.template(2), name: 'ovks-node-1.36.8-rocky-9-91c2ab07', cluster: 'Default', status: 'ok' },
+    { id: IDS.template(3), name: 'ovks-node-1.35.12-rocky-9-0b7de511', cluster: 'Default', status: 'ok' },
+    { id: IDS.template(4), name: 'ovks-node-1.38.0-rocky-9-77ad0e92', cluster: 'Default', status: 'ok' },
     { id: IDS.template(5), name: 'web-template', cluster: 'Edge', status: 'ok', versionNumber: 2 },
     { id: IDS.template(6), name: 'being-made', cluster: 'Edge', status: 'locked' },
+    { id: IDS.template(7), name: 'ovks-node-1.37.4-debian-13-c0a81e35', cluster: 'Default', status: 'ok' },
   );
   const p = s.provider;
   p.networks.push(
@@ -90,6 +91,7 @@ function addCluster(s: Session, n: number, name: string, status: Cluster['status
     status,
     status_reason: null,
     kubernetes_version: version,
+    os: 'rocky-9',
     platform_version: s.versions.get(version)?.patch ?? null,
     endpoint: `https://203.0.113.${10 + n}:6443`,
     certificate_authority_data: CA,
@@ -223,9 +225,14 @@ function clusters(s: Session) {
 export function seed(s: Session, scenario: string) {
   engineAndProvider(s);
   if (scenario !== 'no-versions') {
-    s.versions.set('1.37', { version: '1.37', patch: '1.37.4', template_id: IDS.template(1), status: 'available' });
-    s.versions.set('1.36', { version: '1.36', patch: '1.36.8', template_id: IDS.template(2), status: 'available' });
-    s.versions.set('1.35', { version: '1.35', patch: '1.35.12', template_id: IDS.template(3), status: 'deprecated' });
+    const rocky = (patch: string, template_id: string) => ({ os: 'rocky-9', patch, template_id });
+    const debian = { os: 'debian-13', patch: '1.37.4', template_id: IDS.template(7) };
+    for (const v of [
+      { version: '1.37', status: 'available' as const, images: [debian, rocky('1.37.4', IDS.template(1))] },
+      { version: '1.36', status: 'available' as const, images: [rocky('1.36.8', IDS.template(2))] },
+      { version: '1.35', status: 'deprecated' as const, images: [rocky('1.35.12', IDS.template(3))] },
+    ])
+      s.versions.set(v.version, withDefault({ ...v, default_os: 'rocky-9' }));
   }
   const [autoscaling, provider] = s.info.dependencies;
   if (scenario === 'old-autoscaling') Object.assign(autoscaling, { state: 'TooOld', version: '2.0.0', message: 'ovirt-autoscaling 2.0.0 is too old: 2.1.0 or later is needed' });

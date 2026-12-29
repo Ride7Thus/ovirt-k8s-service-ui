@@ -138,9 +138,6 @@ paths:
     patch:
       tags: [kubernetes versions]
       summary: Change a version
-      description: >-
-        Another template applies to the VMs launched with a new launch template version; the
-        nodes there are stay as they are.
       operationId: updateKubernetesVersion
       requestBody:
         required: true
@@ -164,6 +161,49 @@ paths:
       summary: Remove a version
       description: 409 while a cluster uses it.
       operationId: deleteKubernetesVersion
+      responses:
+        '204':
+          description: Removed
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/OtherError'}
+
+  /v1/kubernetes-versions/{version}/images/{os}:
+    parameters:
+      - {$ref: '#/components/parameters/Version'}
+      - {$ref: '#/components/parameters/NodeOs'}
+    put:
+      tags: [kubernetes versions]
+      summary: Add or replace the image of an operating system
+      description: >-
+        Another template applies to the node groups made from then on; the groups and the nodes
+        there are stay as they are.
+      operationId: putKubernetesVersionImage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NodeImageUpdate'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/KubernetesVersion'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '502': {$ref: '#/components/responses/BadGateway'}
+        default: {$ref: '#/components/responses/OtherError'}
+    delete:
+      tags: [kubernetes versions]
+      summary: Remove the image of an operating system
+      description: 409 for the default one, and while a cluster uses it.
+      operationId: deleteKubernetesVersionImage
       responses:
         '204':
           description: Removed
@@ -598,6 +638,11 @@ components:
       in: path
       required: true
       schema: {$ref: '#/components/schemas/MinorVersion'}
+    NodeOs:
+      name: os
+      in: path
+      required: true
+      schema: {$ref: '#/components/schemas/NodeOs'}
 
   headers:
     RetryAfter:
@@ -756,23 +801,54 @@ components:
       type: string
       description: '`deprecated`: no new clusters, those there are keep working'
       enum: [available, deprecated]
-    KubernetesVersion:
+    NodeOs:
+      type: string
+      description: The operating system of the nodes
+      maxLength: 40
+      pattern: ^[a-z][a-z0-9]*(-[a-z0-9]+(\.[a-z0-9]+)*)*$
+      x-message: must be an operating system, e.g. debian-13
+      example: debian-13
+    NodeImage:
       type: object
-      required: [version, patch, template_id, status]
+      required: [os, patch, template_id]
       properties:
-        version: {$ref: '#/components/schemas/MinorVersion'}
+        os: {$ref: '#/components/schemas/NodeOs'}
         patch: {$ref: '#/components/schemas/PatchVersion'}
         template_id:
           type: string
           format: uuid
-          description: The oVirt template with the image of the nodes
+          description: The oVirt template with the image
+    NodeImageUpdate:
+      type: object
+      additionalProperties: false
+      required: [patch, template_id]
+      properties:
+        patch: {$ref: '#/components/schemas/PatchVersion'}
+        template_id: {type: string, format: uuid}
+    KubernetesVersion:
+      type: object
+      required: [version, status, default_os, patch, template_id, images]
+      properties:
+        version: {$ref: '#/components/schemas/MinorVersion'}
         status: {$ref: '#/components/schemas/KubernetesVersionStatus'}
+        default_os: {$ref: '#/components/schemas/NodeOs'}
+        patch: {$ref: '#/components/schemas/PatchVersion'}
+        template_id:
+          type: string
+          format: uuid
+          description: The oVirt template of `default_os`, as in `images`
+        images:
+          type: array
+          description: One of each operating system
+          items: {$ref: '#/components/schemas/NodeImage'}
     KubernetesVersionCreate:
       type: object
       additionalProperties: false
-      required: [version, patch, template_id]
+      description: The version with its first image, which is the default one
+      required: [version, os, patch, template_id]
       properties:
         version: {$ref: '#/components/schemas/MinorVersion'}
+        os: {$ref: '#/components/schemas/NodeOs'}
         patch: {$ref: '#/components/schemas/PatchVersion'}
         template_id: {type: string, format: uuid}
         status:
@@ -785,8 +861,7 @@ components:
       type: object
       additionalProperties: false
       properties:
-        patch: {$ref: '#/components/schemas/PatchVersion'}
-        template_id: {type: string, format: uuid}
+        default_os: {$ref: '#/components/schemas/NodeOs'}
         status: {$ref: '#/components/schemas/KubernetesVersionStatus'}
 
     # ---- clusters
@@ -892,6 +967,14 @@ components:
       properties:
         name: {$ref: '#/components/schemas/ObjectName'}
         kubernetes_version: {$ref: '#/components/schemas/MinorVersion'}
+        os:
+          type: string
+          nullable: true
+          maxLength: 40
+          description: >-
+            The operating system of all nodes, one of the images of the version; null for its
+            default one. It cannot be changed later.
+          example: debian-13
         control_plane: {$ref: '#/components/schemas/ControlPlaneCreate'}
         network: {$ref: '#/components/schemas/ClusterNetworkCreate'}
         ovirt_cluster_id:
@@ -930,6 +1013,7 @@ components:
         - status
         - status_reason
         - kubernetes_version
+        - os
         - platform_version
         - endpoint
         - certificate_authority_data
@@ -951,6 +1035,7 @@ components:
         status: {$ref: '#/components/schemas/ClusterStatus'}
         status_reason: {type: string, nullable: true}
         kubernetes_version: {$ref: '#/components/schemas/MinorVersion'}
+        os: {$ref: '#/components/schemas/NodeOs'}
         platform_version:
           type: string
           nullable: true

@@ -61,6 +61,12 @@ type GroupRow = Omit<NodeGroup, 'nodes_ready'>;
 export type NodeRow = Node & { cluster_id: string };
 export type EventRow = ClusterEvent & { cluster_id: string };
 
+/** `patch` and `template_id` of a version are those of its default image. */
+export function withDefault(v: Pick<KubernetesVersion, 'version' | 'status' | 'default_os' | 'images'>): KubernetesVersion {
+  const { patch, template_id } = v.images.find((i) => i.os === v.default_os)!;
+  return { ...v, patch, template_id };
+}
+
 export class Session {
   readonly user = 'admin@internal';
   readonly versions = new Map<string, KubernetesVersion>();
@@ -97,6 +103,11 @@ export class Session {
         { name: 'engine', state: 'Ok', version: '4.5.6', min_version: null, message: null },
       ],
     };
+  }
+
+  /** The release a new node of a cluster gets. */
+  patchOf(c: Pick<Cluster, 'kubernetes_version' | 'os'>): string | undefined {
+    return this.versions.get(c.kubernetes_version)?.images.find((i) => i.os === c.os)?.patch;
   }
 
   now(): string {
@@ -164,7 +175,7 @@ export class Session {
       bootstrap_state: 'Ready',
       bootstrap_message: null,
       kubernetes_ready: true,
-      kubelet_version: `v${cluster.platform_version ?? this.versions.get(cluster.kubernetes_version)?.patch}`,
+      kubelet_version: `v${cluster.platform_version ?? this.patchOf(cluster)}`,
       internal_ip: `10.0.0.${10 + this.nodes.length + n}`,
       created_at: this.now(),
       ...o,
@@ -203,7 +214,7 @@ export class Session {
         this.addNode(c, null, { bootstrap_state: 'Waiting', lifecycle_state: 'Pending:Wait', kubernetes_ready: false, kubelet_version: null });
         break;
       case 'ApiAvailable':
-        c.platform_version = this.versions.get(c.kubernetes_version)?.patch ?? null;
+        c.platform_version = this.patchOf(c) ?? null;
         for (const n of this.nodesOf(c.id, null)) Object.assign(n, { bootstrap_state: 'Ready', lifecycle_state: 'InService', kubernetes_ready: true, kubelet_version: `v${c.platform_version}` });
         break;
       case 'Ready':

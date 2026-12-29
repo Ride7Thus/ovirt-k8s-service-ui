@@ -11,6 +11,7 @@ export type RuleCode =
   | 'version'
   | 'patch'
   | 'patchOf'
+  | 'os'
   | 'uuid'
   | 'cidr'
   | 'cidrHostBits'
@@ -54,6 +55,10 @@ export function checkVersion(version: string): Problem | undefined {
 export function checkPatch(version: string, patch: string): Problem | undefined {
   if (!/^1\.(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})$/.test(patch)) return problem('patch');
   return patch.startsWith(`${version}.`) ? undefined : problem('patchOf', { version });
+}
+
+export function checkOs(os: string): Problem | undefined {
+  return os.length <= MAX_NAME && /^[a-z][a-z0-9]*(-[a-z0-9]+(\.[a-z0-9]+)*)*$/.test(os) ? undefined : problem('os');
 }
 
 /** Newest first: 1.38, 1.37, 1.9 */

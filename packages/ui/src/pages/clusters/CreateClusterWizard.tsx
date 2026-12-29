@@ -37,6 +37,8 @@ interface ClusterForm {
   name: string;
   /** '' for the newest */
   version: string;
+  /** '' for the default one of the version */
+  os: string;
   ovirtCluster: string;
   protect: boolean;
   tags: TagRow[];
@@ -57,6 +59,7 @@ interface ClusterForm {
 const EMPTY: ClusterForm = {
   name: '',
   version: '',
+  os: '',
   ovirtCluster: '',
   protect: false,
   tags: [],
@@ -77,6 +80,7 @@ const EMPTY: ClusterForm = {
 const PLACE: Record<keyof ClusterForm, [step: number, path: string]> = {
   name: [0, 'name'],
   version: [0, 'kubernetes_version'],
+  os: [0, 'os'],
   ovirtCluster: [0, 'ovirt_cluster_id'],
   protect: [0, 'deletion_protection'],
   tags: [0, 'tags'],
@@ -135,6 +139,8 @@ export function CreateClusterWizard({ onClose, onCreated }: { onClose: () => voi
 
   const available = (versions.data ?? []).filter((v) => v.status === 'available');
   const version = f.version || available[0]?.version || '';
+  const chosen = available.find((v) => v.version === version);
+  const os = f.os || chosen?.default_os || '';
   const supported = info.data?.control_plane_replicas ?? [1];
   const profile = engine.data?.vnicProfiles.find((p) => p.id === f.vnic);
   const subnet = provider.subnets.get(f.subnet);
@@ -177,6 +183,7 @@ export function CreateClusterWizard({ onClose, onCreated }: { onClose: () => voi
   const body = (): ClusterCreate => ({
     name: f.name,
     kubernetes_version: version,
+    os,
     control_plane: { replicas: f.replicas, cpu: Number(f.cpu), memory_gb: Number(f.memory), disk_size_gb: Number(f.disk) },
     network: {
       vnic_profile_id: f.vnic,
@@ -275,13 +282,23 @@ export function CreateClusterWizard({ onClose, onCreated }: { onClose: () => voi
       <TextField id="wiz-name" label={t('common.name')} value={f.name} onChange={(name) => set({ name })} error={shown('name')} help={t('rule.name')} isRequired autoFocus />
       <FormGroup label={t('cluster.version')} fieldId="wiz-version" isRequired>
         <Narrow width={240}>
-          <FormSelect id="wiz-version" value={version} onChange={(_e, v) => set({ version: v })}>
+          <FormSelect id="wiz-version" value={version} onChange={(_e, v) => set({ version: v, os: '' })}>
             {available.map((v) => (
-              <FormSelectOption key={v.version} value={v.version} label={`${v.version} (${v.patch})`} />
+              <FormSelectOption key={v.version} value={v.version} label={v.version} />
             ))}
           </FormSelect>
         </Narrow>
         {errorOr('version')}
+      </FormGroup>
+      <FormGroup label={t('cluster.os')} fieldId="wiz-os" isRequired>
+        <Narrow width={240}>
+          <FormSelect id="wiz-os" value={os} onChange={(_e, v) => set({ os: v })}>
+            {(chosen?.images ?? []).map((i) => (
+              <FormSelectOption key={i.os} value={i.os} label={`${i.os} (Kubernetes ${i.patch})`} />
+            ))}
+          </FormSelect>
+        </Narrow>
+        {errorOr('os', t('wizard.osHelp'))}
       </FormGroup>
       <FormGroup label={t('cluster.ovirtCluster')} fieldId="wiz-ovirt-cluster">
         <ItemSelect id="wiz-ovirt-cluster" value={f.ovirtCluster} onChange={(ovirtCluster) => set({ ovirtCluster })} items={engine.data?.clusters ?? []} available={engine.has('clusters')} loading={engine.isLoading} empty={t('cluster.ofTemplate')} />
@@ -431,6 +448,7 @@ export function CreateClusterWizard({ onClose, onCreated }: { onClose: () => voi
             items={[
               [t('common.name'), c.name],
               [t('cluster.version'), version],
+              [t('cluster.os'), os],
               [t('cluster.ovirtCluster'), f.ovirtCluster ? named(f.ovirtCluster, engine.names.get(f.ovirtCluster)) : t('cluster.ofTemplate')],
               [t('cluster.protection'), <YesNo key="p" value={f.protect} />],
               [t('cluster.tags'), <TagChips key="t" tags={tags.values} />],

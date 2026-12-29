@@ -79,11 +79,35 @@ export interface paths {
         delete: operations["deleteKubernetesVersion"];
         options?: never;
         head?: never;
-        /**
-         * Change a version
-         * @description Another template applies to the VMs launched with a new launch template version; the nodes there are stay as they are.
-         */
+        /** Change a version */
         patch: operations["updateKubernetesVersion"];
+        trace?: never;
+    };
+    "/v1/kubernetes-versions/{version}/images/{os}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                version: components["parameters"]["Version"];
+                os: components["parameters"]["NodeOs"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Add or replace the image of an operating system
+         * @description Another template applies to the node groups made from then on; the groups and the nodes there are stay as they are.
+         */
+        put: operations["putKubernetesVersionImage"];
+        post?: never;
+        /**
+         * Remove the image of an operating system
+         * @description 409 for the default one, and while a cluster uses it.
+         */
+        delete: operations["deleteKubernetesVersionImage"];
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/clusters": {
@@ -363,18 +387,42 @@ export interface components {
          * @enum {string}
          */
         KubernetesVersionStatus: "available" | "deprecated";
-        KubernetesVersion: {
-            version: components["schemas"]["MinorVersion"];
+        /**
+         * @description The operating system of the nodes
+         * @example debian-13
+         */
+        NodeOs: string;
+        NodeImage: {
+            os: components["schemas"]["NodeOs"];
             patch: components["schemas"]["PatchVersion"];
             /**
              * Format: uuid
-             * @description The oVirt template with the image of the nodes
+             * @description The oVirt template with the image
              */
             template_id: string;
-            status: components["schemas"]["KubernetesVersionStatus"];
         };
+        NodeImageUpdate: {
+            patch: components["schemas"]["PatchVersion"];
+            /** Format: uuid */
+            template_id: string;
+        };
+        KubernetesVersion: {
+            version: components["schemas"]["MinorVersion"];
+            status: components["schemas"]["KubernetesVersionStatus"];
+            default_os: components["schemas"]["NodeOs"];
+            patch: components["schemas"]["PatchVersion"];
+            /**
+             * Format: uuid
+             * @description The oVirt template of `default_os`, as in `images`
+             */
+            template_id: string;
+            /** @description One of each operating system */
+            images: components["schemas"]["NodeImage"][];
+        };
+        /** @description The version with its first image, which is the default one */
         KubernetesVersionCreate: {
             version: components["schemas"]["MinorVersion"];
+            os: components["schemas"]["NodeOs"];
             patch: components["schemas"]["PatchVersion"];
             /** Format: uuid */
             template_id: string;
@@ -385,9 +433,7 @@ export interface components {
             status?: "available" | "deprecated";
         };
         KubernetesVersionUpdate: {
-            patch?: components["schemas"]["PatchVersion"];
-            /** Format: uuid */
-            template_id?: string;
+            default_os?: components["schemas"]["NodeOs"];
             status?: components["schemas"]["KubernetesVersionStatus"];
         };
         /**
@@ -487,6 +533,11 @@ export interface components {
         ClusterCreate: {
             name: components["schemas"]["ObjectName"];
             kubernetes_version: components["schemas"]["MinorVersion"];
+            /**
+             * @description The operating system of all nodes, one of the images of the version; null for its default one. It cannot be changed later.
+             * @example debian-13
+             */
+            os?: string | null;
             control_plane?: components["schemas"]["ControlPlaneCreate"];
             network: components["schemas"]["ClusterNetworkCreate"];
             /**
@@ -521,6 +572,7 @@ export interface components {
             status: components["schemas"]["ClusterStatus"];
             status_reason: string | null;
             kubernetes_version: components["schemas"]["MinorVersion"];
+            os: components["schemas"]["NodeOs"];
             /** @description The release the control plane runs, e.g. 1.37.5 */
             platform_version: string | null;
             /** @description The Kubernetes API, e.g. https://203.0.113.10:6443 */
@@ -880,6 +932,7 @@ export interface components {
         ClusterId: string;
         NodeGroupId: string;
         Version: components["schemas"]["MinorVersion"];
+        NodeOs: components["schemas"]["NodeOs"];
     };
     requestBodies: never;
     headers: {
@@ -1077,6 +1130,66 @@ export interface operations {
             404: components["responses"]["NotFound"];
             422: components["responses"]["Invalid"];
             502: components["responses"]["BadGateway"];
+            default: components["responses"]["OtherError"];
+        };
+    };
+    putKubernetesVersionImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                version: components["parameters"]["Version"];
+                os: components["parameters"]["NodeOs"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NodeImageUpdate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KubernetesVersion"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Invalid"];
+            502: components["responses"]["BadGateway"];
+            default: components["responses"]["OtherError"];
+        };
+    };
+    deleteKubernetesVersionImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                version: components["parameters"]["Version"];
+                os: components["parameters"]["NodeOs"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Invalid"];
             default: components["responses"]["OtherError"];
         };
     };

@@ -4,6 +4,7 @@ import {
   checkCidr,
   checkLabels,
   checkName,
+  checkOs,
   checkOverlap,
   checkPatch,
   checkScaling,
@@ -52,6 +53,10 @@ describe('names, ids and versions', () => {
     expect(checkPatch('1.37', '1.37')?.code).toBe('patch');
     // 1.3 is not the start of 1.37.4
     expect(checkPatch('1.3', '1.37.4')).toMatchObject({ code: 'patchOf', vars: { version: '1.3' } });
+  });
+  it('checks an operating system', () => {
+    for (const good of ['rocky-9', 'debian-13', 'ubuntu-24.04']) expect(checkOs(good), good).toBeUndefined();
+    for (const bad of ['', 'Debian 13', 'debian-', '-9', 'debian-13.', 'a'.repeat(41)]) expect(checkOs(bad)?.code, bad).toBe('os');
   });
   it('sorts versions by number, the newest first', () => {
     expect(['1.9', '1.37', '1.10'].sort(compareVersions)).toEqual(['1.37', '1.10', '1.9']);
