@@ -70,6 +70,20 @@ describe('mock of ovirt-k8s-service', () => {
     expect(await violations()).toEqual([]);
   });
 
+  it('has node groups of another operating system, and replaces the nodes of an old image', async () => {
+    const of = `/clusters/${IDS.cluster(1)}/node-groups`;
+    const [general, db] = (await call('GET', of)).json() as NodeGroup[];
+    expect([general.os, general.platform_version, general.upgrade_available]).toEqual(['rocky-9', '1.37.3', true]);
+    expect([db.os, db.platform_version, db.upgrade_available]).toEqual(['debian-13', '1.37.4', false]);
+    expect((await call('POST', of, { ...GROUP, name: 'x', os: 'plan-9' })).json().errors[0]).toMatchObject({ field: 'os' });
+    expect((await call('POST', `/node-groups/${general.id}/upgrade`)).json()).toMatchObject({ status: 'UPDATING', platform_version: '1.37.4', upgrade_available: false });
+    await tick(12);
+    expect((await call('GET', `/node-groups/${general.id}`)).json()).toMatchObject({ status: 'ACTIVE', nodes_ready: 3 });
+    const nodes = (await call('GET', `/clusters/${IDS.cluster(1)}/nodes`)).json() as { node_group_id: string; kubelet_version: string }[];
+    expect(nodes.filter((n) => n.node_group_id === general.id).map((n) => n.kubelet_version)).toEqual(['v1.37.4', 'v1.37.4', 'v1.37.4']);
+    expect(await violations()).toEqual([]);
+  });
+
   it('refuses a network the nodes could not use, by the field', async () => {
     const refused = async (network: Partial<ClusterCreate['network']>) => (await call('POST', '/clusters', { ...NEW, network: { ...NEW.network, ...network } })).json().errors[0];
     expect(await refused({ vnic_profile_id: IDS.profile(3) })).toMatchObject({ field: 'network.vnic_profile_id' });

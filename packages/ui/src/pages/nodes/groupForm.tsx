@@ -7,6 +7,7 @@ import {
   checkScaling,
   checkTaints,
   checkUuid,
+  type KubernetesVersion,
   type NodeGroup,
   type NodeGroupCreate,
   type NodeGroupUpdate,
@@ -24,6 +25,8 @@ import { useT, type T } from '../../i18n';
 
 export interface GroupForm {
   name: string;
+  /** '' for the one of the cluster */
+  os: string;
   min: string;
   desired: string;
   max: string;
@@ -38,9 +41,10 @@ export interface GroupForm {
 }
 
 export function groupForm(g?: NodeGroup): GroupForm {
-  if (!g) return { name: 'default', min: '1', desired: '2', max: '5', cpu: '4', memory: '8', disk: '60', labels: [], taints: [], ovirtCluster: '', vnicProfile: '' };
+  if (!g) return { name: 'default', os: '', min: '1', desired: '2', max: '5', cpu: '4', memory: '8', disk: '60', labels: [], taints: [], ovirtCluster: '', vnicProfile: '' };
   return {
     name: g.name,
+    os: g.os,
     min: String(g.scaling.min_size),
     desired: String(g.scaling.desired_size),
     max: String(g.scaling.max_size),
@@ -77,6 +81,7 @@ export const isValid = (errors: Partial<Record<string, string>>) => !Object.valu
 export function groupBody(f: GroupForm): NodeGroupCreate {
   return {
     name: f.name,
+    os: f.os || null,
     scaling: sizes(f),
     cpu: Number(f.cpu),
     memory_gb: Number(f.memory),
@@ -107,7 +112,20 @@ export const isResized = (u: NodeGroupUpdate) => SIZE.some((k) => u[k] !== undef
 
 const EFFECTS: Taint['effect'][] = ['NoSchedule', 'PreferNoSchedule', 'NoExecute'];
 
-export function GroupFields({ form: f, onChange, errors, existing }: { form: GroupForm; onChange: (f: GroupForm) => void; errors: ReturnType<typeof groupErrors>; existing?: boolean }) {
+export function GroupFields({
+  form: f,
+  onChange,
+  errors,
+  cluster,
+  existing,
+}: {
+  form: GroupForm;
+  onChange: (f: GroupForm) => void;
+  errors: ReturnType<typeof groupErrors>;
+  /** what its nodes can have: the operating system of the cluster, and the images of its version */
+  cluster: { os: string; images: KubernetesVersion['images'] };
+  existing?: boolean;
+}) {
   const { t } = useT();
   const engine = useEngine();
   const [advanced, setAdvanced] = useState(!!(f.ovirtCluster || f.vnicProfile));
@@ -118,6 +136,19 @@ export function GroupFields({ form: f, onChange, errors, existing }: { form: Gro
   return (
     <>
       <TextField id="group-name" label={t('common.name')} value={f.name} onChange={(name) => set({ name })} error={errors.name} help={existing ? undefined : t('rule.name')} isRequired isDisabled={existing} />
+      <FormGroup label={t('cluster.os')} fieldId="group-os">
+        <FormSelect id="group-os" value={f.os} onChange={(_e, os) => set({ os })} isDisabled={existing} style={{ maxWidth: 320 }}>
+          {existing ? (
+            <FormSelectOption value={f.os} label={f.os} />
+          ) : (
+            [
+              <FormSelectOption key="" value="" label={`${t('group.asCluster')} (${cluster.os})`} />,
+              ...cluster.images.filter((i) => i.os !== cluster.os).map((i) => <FormSelectOption key={i.os} value={i.os} label={`${i.os} (Kubernetes ${i.patch})`} />),
+            ]
+          )}
+        </FormSelect>
+        {!existing && fieldHelp(t('group.osHelp'))}
+      </FormGroup>
       {number('min')}
       {number('desired')}
       {number('max')}

@@ -257,9 +257,31 @@ export interface paths {
         head?: never;
         /**
          * Change a node group
-         * @description `scaling` applies at once, `labels` and `taints` also to the nodes there are. `cpu`, `memory_gb` and `disk_size_gb` replace the nodes one after another.
+         * @description `scaling` applies at once, `labels` and `taints` also to the nodes there are. `cpu`, `memory_gb` and `disk_size_gb` replace the nodes one after another: the node group is `UPDATING` from the answer on until that is done.
          */
         patch: operations["updateNodeGroup"];
+        trace?: never;
+    };
+    "/v1/node-groups/{node_group_id}/upgrade": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                node_group_id: components["parameters"]["NodeGroupId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upgrade a node group
+         * @description The nodes get the image the catalog has now for the operating system of the node group and the Kubernetes version of the cluster. They are replaced one after another, each is drained first. Without a newer image nothing happens. See `upgrade_available`.
+         */
+        post: operations["upgradeNodeGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/node/v1/bootstrap": {
@@ -634,7 +656,7 @@ export interface components {
             name: components["schemas"]["ObjectName"];
             kubernetes_version: components["schemas"]["MinorVersion"];
             /**
-             * @description The operating system of all nodes, one of the images of the version; null for its default one. It cannot be changed later.
+             * @description The operating system of the control plane, and of the node groups that name no other; one of the images of the version, null for its default one. It cannot be changed later.
              * @example debian-13
              */
             os?: string | null;
@@ -821,6 +843,11 @@ export interface components {
         Taints: components["schemas"]["Taint"][];
         NodeGroupCreate: {
             name: components["schemas"]["ObjectName"];
+            /**
+             * @description The operating system of its nodes, one of the images of the version of the cluster; null for the one of the cluster. It cannot be changed later.
+             * @example debian-13
+             */
+            os?: string | null;
             scaling: components["schemas"]["Scaling"];
             /**
              * Format: int32
@@ -870,6 +897,15 @@ export interface components {
             /** Format: uuid */
             cluster_id: string;
             name: string;
+            os: components["schemas"]["NodeOs"];
+            kubernetes_version: components["schemas"]["MinorVersion"];
+            /**
+             * @description The exact version of the image
+             * @example 1.37.4
+             */
+            platform_version: string;
+            /** @description The catalog has another image for its nodes than the one they have */
+            upgrade_available: boolean;
             status: components["schemas"]["NodeGroupStatus"];
             status_reason: string | null;
             scaling: components["schemas"]["Scaling"];
@@ -1776,6 +1812,34 @@ export interface operations {
             409: components["responses"]["Conflict"];
             422: components["responses"]["Invalid"];
             502: components["responses"]["BadGateway"];
+            default: components["responses"]["OtherError"];
+        };
+    };
+    upgradeNodeGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                node_group_id: components["parameters"]["NodeGroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The node group is `UPDATING` until all nodes are replaced */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeGroup"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Invalid"];
             default: components["responses"]["OtherError"];
         };
     };

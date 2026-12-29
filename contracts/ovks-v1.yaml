@@ -491,7 +491,8 @@ paths:
       summary: Change a node group
       description: >-
         `scaling` applies at once, `labels` and `taints` also to the nodes there are. `cpu`,
-        `memory_gb` and `disk_size_gb` replace the nodes one after another.
+        `memory_gb` and `disk_size_gb` replace the nodes one after another: the node group is
+        `UPDATING` from the answer on until that is done.
       operationId: updateNodeGroup
       requestBody:
         required: true
@@ -529,6 +530,30 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/OtherError'}
+
+  /v1/node-groups/{node_group_id}/upgrade:
+    parameters:
+      - {$ref: '#/components/parameters/NodeGroupId'}
+    post:
+      tags: [node groups]
+      summary: Upgrade a node group
+      description: >-
+        The nodes get the image the catalog has now for the operating system of the node group and the
+        Kubernetes version of the cluster. They are replaced one after another, each is drained first.
+        Without a newer image nothing happens. See `upgrade_available`.
+      operationId: upgradeNodeGroup
+      responses:
+        '200':
+          description: The node group is `UPDATING` until all nodes are replaced
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NodeGroup'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
         '422': {$ref: '#/components/responses/Invalid'}
         default: {$ref: '#/components/responses/OtherError'}
 
@@ -1170,8 +1195,8 @@ components:
           nullable: true
           maxLength: 40
           description: >-
-            The operating system of all nodes, one of the images of the version; null for its
-            default one. It cannot be changed later.
+            The operating system of the control plane, and of the node groups that name no other; one
+            of the images of the version, null for its default one. It cannot be changed later.
           example: debian-13
         control_plane: {$ref: '#/components/schemas/ControlPlaneCreate'}
         network: {$ref: '#/components/schemas/ClusterNetworkCreate'}
@@ -1473,6 +1498,14 @@ components:
       required: [name, scaling, cpu, memory_gb, disk_size_gb]
       properties:
         name: {$ref: '#/components/schemas/ObjectName'}
+        os:
+          type: string
+          nullable: true
+          maxLength: 40
+          description: >-
+            The operating system of its nodes, one of the images of the version of the cluster; null for
+            the one of the cluster. It cannot be changed later.
+          example: debian-13
         scaling: {$ref: '#/components/schemas/Scaling'}
         cpu: {type: integer, format: int32, minimum: 1, description: vCPUs}
         memory_gb: {type: integer, format: int32, minimum: 1}
@@ -1514,6 +1547,10 @@ components:
         - id
         - cluster_id
         - name
+        - os
+        - kubernetes_version
+        - platform_version
+        - upgrade_available
         - status
         - status_reason
         - scaling
@@ -1532,6 +1569,12 @@ components:
         id: {type: string, format: uuid}
         cluster_id: {type: string, format: uuid}
         name: {type: string}
+        os: {$ref: '#/components/schemas/NodeOs'}
+        kubernetes_version: {$ref: '#/components/schemas/MinorVersion'}
+        platform_version: {type: string, description: The exact version of the image, example: 1.37.4}
+        upgrade_available:
+          type: boolean
+          description: The catalog has another image for its nodes than the one they have
         status: {$ref: '#/components/schemas/NodeGroupStatus'}
         status_reason: {type: string, nullable: true}
         scaling: {$ref: '#/components/schemas/Scaling'}

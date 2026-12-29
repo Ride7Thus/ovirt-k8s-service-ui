@@ -96,9 +96,22 @@ test.describe('Kubernetes versions', () => {
     await expect(page.getByTestId('action-remove')).toBeDisabled();
     await selectRow(page, 'versions', 'ovks-node-1.37.4-debian-13');
     await page.getByTestId('action-remove').click();
+    // no cluster has it, but a node group does: only the service knows
     await dialog(page, 'version-remove').getByTestId('dialog-ok').click();
-    await expect(page.getByTestId('list-versions')).not.toContainText('ovks-node-1.37.4-debian-13');
-    expect((await mockState(token)).versions.find((v) => v.version === '1.37')!.images).toHaveLength(1);
+    await expect(dialog(page, 'version-remove').getByTestId('dialog-error')).toContainText('A cluster or a node group has this image');
+    await dialog(page, 'version-remove').getByTestId('dialog-cancel').click();
+
+    await page.getByTestId('action-new').click();
+    await d.locator('#version-version').fill('1.36');
+    await d.locator('#version-os').fill('ubuntu-24.04');
+    await d.locator('#version-patch').fill('1.36.8');
+    await d.locator('#version-template').selectOption(IDS.template(5));
+    await d.getByTestId('dialog-ok').click();
+    await selectRow(page, 'versions', 'ubuntu-24.04');
+    await page.getByTestId('action-remove').click();
+    await dialog(page, 'version-remove').getByTestId('dialog-ok').click();
+    await expect(page.getByTestId('list-versions')).not.toContainText('ubuntu-24.04');
+    expect((await mockState(token)).versions.find((v) => v.version === '1.36')!.images).toHaveLength(2);
   });
 
   test('empty', async ({ page, openApp }) => {

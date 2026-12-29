@@ -163,8 +163,8 @@ const HANDLERS: Record<string, Handler> = {
     const row = versionOf(s, c);
     const { os } = c.params;
     if (!row.images.some((i) => i.os === os)) throw new HttpError(404, 'The version has no such image');
-    if (row.default_os === os || [...s.clusters.values()].some((x) => x.kubernetes_version === row.version && x.os === os))
-      throw new HttpError(409, 'A cluster has this image, or it is the default one of the version');
+    if (row.default_os === os || [...s.clusters.values(), ...s.groups.values()].some((x) => x.kubernetes_version === row.version && x.os === os))
+      throw new HttpError(409, 'A cluster or a node group has this image, or it is the default one of the version');
     s.versions.set(row.version, { ...row, images: row.images.filter((i) => i.os !== os) });
     return { status: 204 };
   },
@@ -270,6 +270,9 @@ const HANDLERS: Record<string, Handler> = {
       if (network(b.vnic_profile_id) !== network(cluster.network.vnic_profile_id))
         throw invalid('vnic_profile_id', `is of the network ${network(b.vnic_profile_id)}, and the cluster is in the network ${network(cluster.network.vnic_profile_id)}`);
     }
+    const os = b.os ?? cluster.os;
+    const image = s.imageOf(cluster, os);
+    if (!image) throw invalid('os', `Kubernetes ${cluster.kubernetes_version} has no image of it, only of: ${systems(s.versions.get(cluster.kubernetes_version)!)}`);
     if (cluster.status === 'FAILED' || cluster.status === 'DELETING') throw new HttpError(409, 'The cluster has failed or is being deleted');
     if (s.groupsOf(cluster.id).some((g) => g.name === b.name)) throw new HttpError(409, 'The cluster has a node group with this name');
     const now = s.now();
@@ -280,6 +283,10 @@ const HANDLERS: Record<string, Handler> = {
       status_reason: null,
       autoscaling_group_id: null,
       ...b,
+      os,
+      kubernetes_version: cluster.kubernetes_version,
+      platform_version: image.patch,
+      template_id: image.template_id,
       labels: b.labels ?? {},
       taints: taintsOf(b.taints),
       ovirt_cluster_id: b.ovirt_cluster_id ?? null,
@@ -301,6 +308,19 @@ const HANDLERS: Record<string, Handler> = {
     Object.assign(row, b, { scaling, taints: b.taints ? taintsOf(b.taints) : row.taints, updated_at: s.now() });
     if (row.status === 'ACTIVE' && resized) row.status = 'UPDATING';
     s.event(row.cluster_id, 'NodeGroupChanged', `A change of the node group ${row.name} was asked for`, { user: true, resource: row.id });
+    return ok(s.groupView(row));
+  },
+  upgradeNodeGroup: (s, c) => {
+    const row = groupOf(s, c);
+    if (row.status === 'DELETING') throw new HttpError(409, 'The node group is being deleted');
+    const cluster = s.clusters.get(row.cluster_id)!;
+    const image = s.imageOf(cluster, row.os);
+    if (!image) throw new HttpError(409, 'The Kubernetes version of the cluster has no image of the operating system of the node group');
+    if (image.template_id !== row.template_id) {
+      Object.assign(row, { kubernetes_version: cluster.kubernetes_version, platform_version: image.patch, template_id: image.template_id, updated_at: s.now() });
+      if (row.status !== 'CREATING') Object.assign(row, { status: row.status === 'FAILED' ? 'CREATING' : 'UPDATING', status_reason: null });
+      s.event(row.cluster_id, 'NodeGroupUpgrade', `The upgrade of the node group ${row.name} to the image of ${image.patch} was asked for`, { user: true, resource: row.id });
+    }
     return ok(s.groupView(row));
   },
   deleteNodeGroup: (s, c) => {

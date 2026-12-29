@@ -12,6 +12,7 @@ test.describe('Node groups', () => {
     await expect(db).toContainText('Degraded');
     await expect(db).toContainText('Fewer nodes than desired are ready: 2');
     await expect(page.getByTestId('capacity-db')).toContainText('1 / 2');
+    await expect(db).toContainText('debian-13, 1.37.4');
     await shot(page, S, '01-list');
   });
 
@@ -22,6 +23,8 @@ test.describe('Node groups', () => {
     await d.locator('#group-name').fill('general');
     await expect(d.getByTestId('error-group-name')).toHaveText('The cluster has a node group with this name');
     await d.locator('#group-name').fill('gpu');
+    await expect(d.locator('#group-os option')).toHaveText(['the one of the cluster (rocky-9)', 'debian-13 (Kubernetes 1.37.4)']);
+    await d.locator('#group-os').selectOption('debian-13');
     await d.locator('#group-desired').fill('9');
     await expect(d.getByTestId('error-group-desired')).toHaveText('More than the maximum');
     await d.getByTestId('group-labels-add').click();
@@ -48,6 +51,7 @@ test.describe('Node groups', () => {
       labels: { pool: 'gpu' },
       taints: [{ key: 'gpu', value: '', effect: 'NoSchedule' }, { key: 'gpu', value: '', effect: 'NoExecute' }],
       vnic_profile_id: IDS.profile(9),
+      os: 'debian-13',
     });
     await tick(token, 4);
     await page.getByRole('button', { name: 'Refresh' }).click();
@@ -92,6 +96,29 @@ test.describe('Node groups', () => {
     await d.getByTestId('dialog-ok').click();
     expect((await sent).postDataJSON()).toEqual({ memory_gb: 16, labels: { pool: 'web' } });
     await expect(page.getByTestId('list-node-groups').getByRole('row').filter({ hasText: 'general' })).toContainText('Updating');
+  });
+
+  test('upgrade: only where the catalog has another image', async ({ page, openApp }) => {
+    const token = await openApp(at(1));
+    const general = page.getByTestId('list-node-groups').getByRole('row').filter({ hasText: 'pool=general' });
+    await expect(general).toContainText('rocky-9, 1.37.3');
+    await expect(general).toContainText('Upgrade available');
+    await selectRow(page, 'node-groups', 'dedicated=db');
+    await expect(page.getByTestId('action-upgrade')).toBeDisabled();
+    await selectRow(page, 'node-groups', 'pool=general');
+    await page.getByTestId('action-upgrade').click();
+    const d = dialog(page, 'upgrade');
+    await expect(d).toContainText('Kubernetes 1.37.3');
+    await expect(d).toContainText('Kubernetes 1.37.4');
+    await expect(d).toContainText('All nodes of the group will be replaced, one after another');
+    await shot(page, S, '08-upgrade');
+    await d.getByTestId('dialog-ok').click();
+    await expect(general).toContainText('Updating');
+    await expect(general).not.toContainText('Upgrade available');
+    await tick(token, 12);
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await expect(general).toContainText('Active');
+    await expect(general).toContainText('rocky-9, 1.37.4');
   });
 
   test('remove, at once when asked to', async ({ page, openApp }) => {

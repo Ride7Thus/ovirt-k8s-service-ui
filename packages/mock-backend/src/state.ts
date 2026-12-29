@@ -57,7 +57,8 @@ export const STEPS: ClusterStep['step'][] = [
 ];
 
 type ClusterRow = Omit<Cluster, 'summary'>;
-type GroupRow = Omit<NodeGroup, 'nodes_ready'>;
+/** `template_id` is the image its nodes have; the answers only tell whether there is another. */
+type GroupRow = Omit<NodeGroup, 'nodes_ready' | 'upgrade_available'> & { template_id: string };
 export type NodeRow = Node & { cluster_id: string };
 export type EventRow = ClusterEvent & { cluster_id: string };
 
@@ -109,7 +110,12 @@ export class Session {
 
   /** The release a new node of a cluster gets. */
   patchOf(c: Pick<Cluster, 'kubernetes_version' | 'os'>): string | undefined {
-    return this.versions.get(c.kubernetes_version)?.images.find((i) => i.os === c.os)?.patch;
+    return this.imageOf(c)?.patch;
+  }
+
+  /** What the catalog has for a cluster, or for the operating system of a node group. */
+  imageOf(c: Pick<Cluster, 'kubernetes_version'>, os = (c as Cluster).os): KubernetesVersion['images'][number] | undefined {
+    return this.versions.get(c.kubernetes_version)?.images.find((i) => i.os === os);
   }
 
   now(): string {
@@ -149,8 +155,9 @@ export class Session {
     return this.nodes.filter((n) => n.cluster_id === cluster && (group === undefined || n.node_group_id === group));
   }
 
-  groupView(g: GroupRow): NodeGroup {
-    return { ...g, nodes_ready: this.nodesOf(g.cluster_id, g.id).filter((n) => n.kubernetes_ready).length };
+  groupView({ template_id, ...g }: GroupRow): NodeGroup {
+    const image = this.imageOf(this.clusters.get(g.cluster_id)!, g.os);
+    return { ...g, upgrade_available: !!image && image.template_id !== template_id, nodes_ready: this.nodesOf(g.cluster_id, g.id).filter((n) => n.kubernetes_ready).length };
   }
 
   clusterView(c: ClusterRow): Cluster {
@@ -177,7 +184,7 @@ export class Session {
       bootstrap_state: 'Ready',
       bootstrap_message: null,
       kubernetes_ready: true,
-      kubelet_version: `v${cluster.platform_version ?? this.patchOf(cluster)}`,
+      kubelet_version: `v${group?.platform_version ?? cluster.platform_version ?? this.patchOf(cluster)}`,
       internal_ip: `10.0.0.${10 + this.nodes.length + n}`,
       created_at: this.now(),
       ...o,
@@ -248,9 +255,11 @@ export class Session {
     if (g.status === 'DEGRADED' || g.status === 'FAILED') return;
     g.autoscaling_group_id ??= this.id();
     const starting = nodes.find((n) => !n.kubernetes_ready);
-    if (starting) Object.assign(starting, { bootstrap_state: 'Ready', lifecycle_state: 'InService', kubernetes_ready: true, bootstrap_message: null, kubelet_version: `v${c.platform_version}` });
+    const outdated = g.status === 'UPDATING' && nodes.find((n) => n.kubelet_version !== `v${g.platform_version}`);
+    if (starting) Object.assign(starting, { bootstrap_state: 'Ready', lifecycle_state: 'InService', kubernetes_ready: true, bootstrap_message: null, kubelet_version: `v${g.platform_version}` });
     else if (nodes.length < g.scaling.desired_size) this.addNode(c, g, { bootstrap_state: 'Running', lifecycle_state: 'Pending:Wait', kubernetes_ready: false, kubelet_version: null });
     else if (nodes.length > g.scaling.desired_size) this.nodes = this.nodes.filter((n) => n !== nodes[0]);
+    else if (outdated) this.nodes = this.nodes.filter((n) => n !== outdated);
     else if (g.status !== 'ACTIVE') {
       g.status = 'ACTIVE';
       this.event(c.id, 'NodeGroupActive', `All nodes of ${g.name} are ready`);

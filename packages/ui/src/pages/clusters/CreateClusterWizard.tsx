@@ -282,7 +282,10 @@ export function CreateClusterWizard({ onClose, onCreated }: { onClose: () => voi
       <TextField id="wiz-name" label={t('common.name')} value={f.name} onChange={(name) => set({ name })} error={shown('name')} help={t('rule.name')} isRequired autoFocus />
       <FormGroup label={t('cluster.version')} fieldId="wiz-version" isRequired>
         <Narrow width={240}>
-          <FormSelect id="wiz-version" value={version} onChange={(_e, v) => set({ version: v, os: '' })}>
+          <FormSelect id="wiz-version" value={version} onChange={(_e, v) => {
+            set({ version: v, os: '' });
+            setGroup((g) => ({ ...g, os: '' }));
+          }}>
             {available.map((v) => (
               <FormSelectOption key={v.version} value={v.version} label={v.version} />
             ))}
@@ -418,7 +421,7 @@ export function CreateClusterWizard({ onClose, onCreated }: { onClose: () => voi
       <FormGroup fieldId="wiz-group">
         <Checkbox id="wiz-group" label={t('wizard.withGroup')} description={t('wizard.withGroupHelp')} isChecked={withGroup} onChange={(_e, v) => setWithGroup(v)} />
       </FormGroup>
-      {withGroup && <GroupFields form={group} onChange={setGroup} errors={groupWrong} />}
+      {withGroup && <GroupFields form={group} onChange={setGroup} errors={groupWrong} cluster={{ os, images: chosen?.images ?? [] }} />}
     </>
   );
 
@@ -464,6 +467,7 @@ export function CreateClusterWizard({ onClose, onCreated }: { onClose: () => voi
               ...(g
                 ? ([
                     [t('cluster.nodes'), t('wizard.scaling', { desired: g.scaling.desired_size, min: g.scaling.min_size, max: g.scaling.max_size })],
+                    ...(g.os ? [[`${t('cluster.os')} (${g.name})`, g.os]] : []),
                     [t('group.size'), sizeText(g, t)],
                     ...(g.ovirt_cluster_id ? [[`${t('cluster.ovirtCluster')} (${g.name})`, named(g.ovirt_cluster_id, engine.names.get(g.ovirt_cluster_id))]] : []),
                     ...(g.vnic_profile_id ? [[`${t('cluster.vnicProfile')} (${g.name})`, named(g.vnic_profile_id, engine.names.get(g.vnic_profile_id))]] : []),

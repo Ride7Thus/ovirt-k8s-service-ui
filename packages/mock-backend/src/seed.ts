@@ -120,12 +120,17 @@ function addCluster(s: Session, n: number, name: string, status: Cluster['status
   return c;
 }
 
-function addGroup(s: Session, n: number, cluster: { id: string }, name: string, created: number, scaling: [number, number, number], o: Partial<NodeGroup> = {}) {
-  const g: Omit<NodeGroup, 'nodes_ready'> = {
+function addGroup(s: Session, n: number, cluster: { id: string; kubernetes_version: string; os: string }, name: string, created: number, scaling: [number, number, number], o: Partial<NodeGroup & { template_id: string }> = {}) {
+  const image = s.imageOf(cluster, o.os ?? cluster.os)!;
+  const g = {
     id: IDS.group(n),
     cluster_id: cluster.id,
     name,
-    status: 'ACTIVE',
+    os: image.os,
+    kubernetes_version: cluster.kubernetes_version,
+    platform_version: image.patch,
+    template_id: image.template_id,
+    status: 'ACTIVE' as const,
     status_reason: null,
     scaling: { min_size: scaling[0], desired_size: scaling[1], max_size: scaling[2] },
     cpu: 4,
@@ -165,10 +170,16 @@ function clusters(s: Session) {
     ovirt_cluster_id: IDS.ovirtCluster(1),
   });
   s.event(prod.id, 'ClusterActive', 'The cluster is ready to use', { time: ago(21 * DAY - 12) });
-  const general = addGroup(s, 1, prod, 'general', 21 * DAY - 15, [2, 3, 6], { labels: { pool: 'general' } });
+  const general = addGroup(s, 1, prod, 'general', 21 * DAY - 15, [2, 3, 6], {
+    labels: { pool: 'general' },
+    // made before the catalog got the image of 1.37.4
+    platform_version: '1.37.3',
+    template_id: IDS.template(9),
+  });
   const db = addGroup(s, 2, prod, 'db', 9 * DAY, [1, 2, 3], {
     status: 'DEGRADED',
     status_reason: 'Fewer nodes than desired are ready: 2',
+    os: 'debian-13',
     cpu: 8,
     memory_gb: 32,
     disk_size_gb: 200,

@@ -1,11 +1,12 @@
 import { Alert, Button, Checkbox, FormGroup, NumberInput } from '@patternfly/react-core';
 import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import type { Cluster, NodeGroup } from '@k8s-ui/shared';
+import type { Cluster, KubernetesVersion, NodeGroup } from '@k8s-ui/shared';
 import { useApi } from '../../app/auth';
-import { keys, useApiMutation, useNodeGroups, useNodes, useRefreshCluster } from '../../app/data';
+import { keys, useApiMutation, useNodeGroups, useNodes, useRefreshCluster, useVersions } from '../../app/data';
 import { sizeText } from '../../app/format';
-import { Capacity, StatusLabel, TagChips } from '../../components/Bits';
+import { Capacity, StatusLabel, Tag, TagChips } from '../../components/Bits';
+import { Fields } from '../../components/Details';
 import { ConfirmRemove, FormModal } from '../../components/Dialogs';
 import { fieldError, fieldHelp } from '../../components/fields';
 import { ResourceList, type Column } from '../../components/ResourceList';
@@ -18,7 +19,7 @@ export interface GroupDraft {
   error: string;
 }
 
-type Dialog = { kind: 'new'; form?: GroupForm } | { kind: 'edit' | 'scale' | 'remove'; group: NodeGroup };
+type Dialog = { kind: 'new'; form?: GroupForm } | { kind: 'edit' | 'scale' | 'upgrade' | 'remove'; group: NodeGroup };
 
 const taintText = (x: NodeGroup['taints'][number]) => `${x.key}${x.value ? `=${x.value}` : ''}:${x.effect}`;
 
@@ -28,6 +29,8 @@ export function NodeGroupsTab({ cluster }: { cluster: Cluster }) {
   const location = useLocation();
   const draft = location.state as GroupDraft | null;
   const groups = useNodeGroups(cluster.id);
+  const versions = useVersions();
+  const images = versions.data?.find((v) => v.version === cluster.kubernetes_version)?.images ?? [];
   const refresh = useRefreshCluster(cluster.id);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const closed = cluster.status === 'FAILED' || cluster.status === 'DELETING';
@@ -53,6 +56,22 @@ export function NodeGroupsTab({ cluster }: { cluster: Cluster }) {
       sort: (g) => g.scaling.desired_size,
     },
     { key: 'limits', title: t('group.limits'), render: (g) => `${g.scaling.min_size} – ${g.scaling.max_size}`, sort: (g) => g.scaling.max_size, nowrap: true },
+    {
+      key: 'image',
+      title: t('group.image'),
+      render: (g) => (
+        <>
+          {g.os}, {g.platform_version}
+          {g.upgrade_available && (
+            <div>
+              <Tag color="blue">{t('group.upgradeAvailable')}</Tag>
+            </div>
+          )}
+        </>
+      ),
+      sort: (g) => `${g.os} ${g.platform_version}`,
+      nowrap: true,
+    },
     { key: 'size', title: t('group.size'), render: (g) => sizeText(g, t), sort: (g) => g.cpu, nowrap: true },
     { key: 'labels', title: t('group.labels'), render: (g) => <TagChips tags={g.labels} /> },
     { key: 'taints', title: t('group.taints'), render: (g) => <TagChips tags={Object.fromEntries(g.taints.map((x) => [taintText(x), '']))} /> },
@@ -86,13 +105,13 @@ export function NodeGroupsTab({ cluster }: { cluster: Cluster }) {
         error={groups.error}
         onRetry={() => groups.refetch()}
         onRefresh={refresh}
-        searchText={(g) => [g.name, g.id, ...Object.entries(g.labels).map((x) => x.join('=')), ...g.taints.map(taintText)].join(' ')}
+        searchText={(g) => [g.name, g.id, g.os, ...Object.entries(g.labels).map((x) => x.join('=')), ...g.taints.map(taintText)].join(' ')}
         emptyTitle={t('group.empty')}
         emptyBody={t('group.emptyBody')}
         actions={(sel) => {
           const off = !sel || sel.status === 'DELETING' || cluster.status === 'DELETING';
-          const action = (kind: 'edit' | 'scale' | 'remove', label: string) => (
-            <Button variant="secondary" isDisabled={off} onClick={() => sel && setDialog({ kind, group: sel })} data-testid={`action-${kind}`}>
+          const action = (kind: 'edit' | 'scale' | 'upgrade' | 'remove', label: string, possible = true) => (
+            <Button variant="secondary" isDisabled={off || !possible} onClick={() => sel && setDialog({ kind, group: sel })} data-testid={`action-${kind}`}>
               {label}
             </Button>
           );
@@ -103,6 +122,7 @@ export function NodeGroupsTab({ cluster }: { cluster: Cluster }) {
               </Button>
               {action('edit', t('common.edit'))}
               {action('scale', t('group.scale'))}
+              {action('upgrade', t('group.upgrade'), sel?.upgrade_available)}
               {action('remove', t('common.remove'))}
             </>
           );
@@ -113,6 +133,7 @@ export function NodeGroupsTab({ cluster }: { cluster: Cluster }) {
           cluster={cluster}
           group={dialog.kind === 'edit' ? dialog.group : undefined}
           form={dialog.kind === 'new' ? dialog.form : undefined}
+          images={images}
           taken={(groups.data ?? []).map((g) => g.name)}
           onClose={() => setDialog(null)}
           // the refused one is made now
@@ -120,12 +141,29 @@ export function NodeGroupsTab({ cluster }: { cluster: Cluster }) {
         />
       )}
       {dialog?.kind === 'scale' && <ScaleDialog group={dialog.group} onClose={() => setDialog(null)} />}
+      {dialog?.kind === 'upgrade' && <UpgradeDialog group={dialog.group} to={images.find((i) => i.os === dialog.group.os)?.patch} onClose={() => setDialog(null)} />}
       {dialog?.kind === 'remove' && <RemoveDialog cluster={cluster} group={dialog.group} onClose={() => setDialog(null)} />}
     </>
   );
 }
 
-function GroupDialog({ cluster, group, form, taken, onClose, onSaved }: { cluster: Cluster; group?: NodeGroup; form?: GroupForm; taken: string[]; onClose: () => void; onSaved: () => void }) {
+function GroupDialog({
+  cluster,
+  group,
+  form,
+  images,
+  taken,
+  onClose,
+  onSaved,
+}: {
+  cluster: Cluster;
+  group?: NodeGroup;
+  form?: GroupForm;
+  images: KubernetesVersion['images'];
+  taken: string[];
+  onClose: () => void;
+  onSaved: () => void;
+}) {
   const { t } = useT();
   const api = useApi();
   const [f, setF] = useState(() => form ?? groupForm(group));
@@ -150,7 +188,7 @@ function GroupDialog({ cluster, group, form, taken, onClose, onSaved }: { cluste
       canSubmit={isValid(errors) && (!changes || Object.keys(changes).length > 0)}
     >
       {!group && cluster.status === 'CREATING' && <Alert variant="info" isInline isPlain title={t('group.later')} data-testid="group-later" />}
-      <GroupFields form={f} onChange={setF} errors={errors} existing={!!group} />
+      <GroupFields form={f} onChange={setF} errors={errors} cluster={{ os: cluster.os, images }} existing={!!group} />
       {changes && isResized(changes) && <Alert variant="warning" isInline title={t('group.replaces')} data-testid="group-replaces" />}
     </FormModal>
   );
@@ -188,6 +226,30 @@ function ScaleDialog({ group, onClose }: { group: NodeGroup; onClose: () => void
       {!outside && desired !== now && (
         <Alert variant={desired > now ? 'info' : 'warning'} isInline isPlain title={t(desired > now ? 'group.scaleUp' : 'group.scaleDown', { n: Math.abs(desired - now) })} data-testid="scale-change" />
       )}
+    </FormModal>
+  );
+}
+
+function UpgradeDialog({ group, to, onClose }: { group: NodeGroup; to: string | undefined; onClose: () => void }) {
+  const { t } = useT();
+  const api = useApi();
+  const upgrade = useApiMutation(
+    async () => (await api.ovks.POST('/v1/node-groups/{node_group_id}/upgrade', { params: { path: { node_group_id: group.id } } })).data!,
+    { invalidate: [keys.clusters], success: (_a, g) => t('group.upgrading', { name: g.name }) },
+  );
+  return (
+    <FormModal id="upgrade" title={t('group.upgradeTitle', { name: group.name })} isOpen onClose={onClose} onSubmit={() => upgrade.mutateAsync(undefined)} submitLabel={t('group.upgrade')} variant="small">
+      <Fields
+        columns={1}
+        items={[
+          [t('cluster.os'), group.os],
+          [t('group.imageNow'), `Kubernetes ${group.platform_version}`],
+          [t('group.imageNew'), `Kubernetes ${to ?? '…'}`],
+        ]}
+      />
+      <Alert variant="warning" isInline title={t('group.replaces')}>
+        {t('group.upgradeHelp')}
+      </Alert>
     </FormModal>
   );
 }
