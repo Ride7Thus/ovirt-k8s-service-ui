@@ -34,7 +34,7 @@ test.describe('Dashboard', () => {
 
   test('an old ovirt-autoscaling', async ({ page, openApp }) => {
     await openApp('/dashboard', { scenario: 'old-autoscaling' });
-    await expect(page.getByTestId('dash-attention')).toContainText('ovirt-autoscaling: ovirt-autoscaling 2.0.0 is too old: 2.1.0 or later is needed');
+    await expect(page.getByTestId('dash-attention')).toContainText('ovirt-autoscaling: ovirt-autoscaling 2.0.0 is too old: 2.1.1 or later is needed');
   });
 
   test('a service that does not work', async ({ page, openApp }) => {

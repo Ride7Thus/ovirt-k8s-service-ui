@@ -61,10 +61,14 @@ export function RemoveClusterDialog({ cluster, onClose, onEdit }: { cluster: Clu
   const api = useApi();
   const nodes = useNodes(cluster.id);
   const [typed, setTyped] = useState('');
-  const remove = useApiMutation(async () => (await api.ovks.DELETE('/v1/clusters/{cluster_id}', { params: { path: { cluster_id: cluster.id } } })).data!, {
-    invalidate: [keys.clusters],
-    success: () => t('cluster.removing', { name: cluster.name }),
-  });
+  const [volumes, setVolumes] = useState(false);
+  const remove = useApiMutation(
+    async () => (await api.ovks.DELETE('/v1/clusters/{cluster_id}', { params: { path: { cluster_id: cluster.id }, query: volumes ? { delete_volumes: true } : {} } })).data!,
+    {
+      invalidate: [keys.clusters],
+      success: () => t('cluster.removing', { name: cluster.name }),
+    },
+  );
   const [error, setError] = useState<unknown>(null);
   const go = () => {
     setError(null);
@@ -118,6 +122,9 @@ export function RemoveClusterDialog({ cluster, onClose, onEdit }: { cluster: Clu
             <ListItem>{t('cluster.removeAddress', { address: cluster.endpoint ? new URL(cluster.endpoint).hostname : '—' })}</ListItem>
           </List>
           <Alert variant="danger" isInline isPlain title={t('cluster.removeData')} style={{ marginBottom: 12 }} />
+          <div style={{ marginBottom: 12 }}>
+            <Checkbox id="remove-volumes" label={t('cluster.removeVolumes')} description={t('cluster.removeVolumesHelp')} isChecked={volumes} onChange={(_e, v) => setVolumes(v)} />
+          </div>
           <label htmlFor="remove-name">{t('cluster.removeType', { name: cluster.name })}</label>
           <TextInput id="remove-name" value={typed} onChange={(_e, v) => setTyped(v)} onKeyDown={(e) => e.key === 'Enter' && !off && go()} autoComplete="off" />
         </>

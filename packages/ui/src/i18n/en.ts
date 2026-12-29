@@ -163,6 +163,8 @@ export const en = {
   'cluster.removeBalancer': 'the load balancer of the API',
   'cluster.removeAddress': 'the floating IP {address}',
   'cluster.removeData': 'All data on the disks of the nodes will be lost.',
+  'cluster.removeVolumes': 'Delete the persistent volumes with their data too',
+  'cluster.removeVolumesHelp': 'Otherwise a cluster that has any is not removed',
   'cluster.removeType': 'Type {name} to confirm:',
   'cluster.protected': 'The deletion protection is on',
   'cluster.protectedHelp': 'Turn it off to remove the cluster.',

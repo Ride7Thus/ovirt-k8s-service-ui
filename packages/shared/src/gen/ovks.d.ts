@@ -146,7 +146,7 @@ export interface paths {
         post?: never;
         /**
          * Delete a cluster with its node groups
-         * @description 409 with `deletion_protection`.
+         * @description 409 with `deletion_protection`, and while the cluster has persistent volumes, unless `delete_volumes` is set.
          */
         delete: operations["deleteCluster"];
         options?: never;
@@ -314,6 +314,106 @@ export interface paths {
          */
         post: operations["receiveAutoscalingMessage"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/csi/v1/clusters/{cluster_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cluster_id: components["parameters"]["ClusterId"];
+            };
+            cookie?: never;
+        };
+        /** Whether volumes can be made */
+        get: operations["getVolumeService"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/csi/v1/clusters/{cluster_id}/volumes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cluster_id: components["parameters"]["ClusterId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a volume
+         * @description The same `name` again returns the same volume, whatever its size. The answer comes at once: ask again until `status` is `Ready`. A creation that has `Failed` may be told only once, then there is no such volume; the same request starts it anew.
+         */
+        post: operations["createVolume"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/csi/v1/clusters/{cluster_id}/volumes/{volume_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cluster_id: components["parameters"]["ClusterId"];
+                /** @description One the service has not given is the id of no volume */
+                volume_id: components["parameters"]["VolumeId"];
+            };
+            cookie?: never;
+        };
+        /** A volume */
+        get: operations["getVolume"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete a volume with its data
+         * @description A 204 is a fact, not a promise: the disk is not there. Also when there never was one.
+         */
+        delete: operations["deleteVolume"];
+        options?: never;
+        head?: never;
+        /**
+         * Make a volume larger
+         * @description It never becomes smaller. While `status` is `Expanding`, `size_bytes` is still the old size.
+         */
+        patch: operations["expandVolume"];
+        trace?: never;
+    };
+    "/csi/v1/clusters/{cluster_id}/volumes/{volume_id}/attachments/{node_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cluster_id: components["parameters"]["ClusterId"];
+                /** @description One the service has not given is the id of no volume */
+                volume_id: components["parameters"]["VolumeId"];
+                /** @description The id of the VM, the `product_uuid` of the node */
+                node_id: components["parameters"]["VolumeNodeId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Attach a volume to a node
+         * @description A volume is attached to one node at a time. Nodes are only the VMs of this cluster.
+         */
+        put: operations["attachVolume"];
+        post?: never;
+        /**
+         * Detach a volume from a node
+         * @description A 204 is a fact, not a promise: the disk is not attached to this VM. Also when there is no such volume or VM. A 409 tells why the engine does not detach it, a snapshot for one.
+         */
+        delete: operations["detachVolume"];
         options?: never;
         head?: never;
         patch?: never;
@@ -852,6 +952,49 @@ export interface components {
             /** Format: date-time */
             HeartbeatDeadline?: string;
         };
+        VolumeService: {
+            /** @description The names of the ones volumes can be in */
+            storage_domains: string[];
+        };
+        VolumeCreate: {
+            name: string;
+            /**
+             * Format: int64
+             * @description Rounded up to a MiB; 0 is 1 MiB
+             */
+            size_bytes: number;
+            /** @description The parameters of the StorageClass: `storageDomainName` or `diskProfileName`, without either the storage domain with the most space; `storageDomainSelectionPolicy`, only `leastUsed`; `thinProvisioning`, `true` by default. `fsType` and `csi.storage.k8s.io/...` are ignored */
+            parameters?: {
+                [key: string]: string;
+            };
+        };
+        VolumeExpand: {
+            /** Format: int64 */
+            size_bytes: number;
+        };
+        /** @enum {string} */
+        VolumeStatus: "Creating" | "Ready" | "Expanding" | "Failed";
+        Volume: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /**
+             * Format: int64
+             * @description The size the disk has now
+             */
+            size_bytes: number;
+            status: components["schemas"]["VolumeStatus"];
+            /** @description Only with `Failed` */
+            error: string | null;
+        };
+        VolumeAttachment: {
+            /** @description The serial number of the device in the VM */
+            disk_id: string;
+            /** @example virtio_scsi */
+            disk_interface: string;
+            /** @enum {string} */
+            status: "Attaching" | "Attached";
+        };
     };
     responses: {
         /** @description No credentials, or they are not accepted */
@@ -918,6 +1061,15 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
+        /** @description The storage domain has not enough space. Thin volumes can promise more than there is, so this comes for them only when it is almost full */
+        NoSpace: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
         /** @description Any other error */
         OtherError: {
             headers: {
@@ -933,6 +1085,10 @@ export interface components {
         NodeGroupId: string;
         Version: components["schemas"]["MinorVersion"];
         NodeOs: components["schemas"]["NodeOs"];
+        /** @description One the service has not given is the id of no volume */
+        VolumeId: string;
+        /** @description The id of the VM, the `product_uuid` of the node */
+        VolumeNodeId: string;
     };
     requestBodies: never;
     headers: {
@@ -1299,7 +1455,10 @@ export interface operations {
     };
     deleteCluster: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Delete the persistent volumes with their data too */
+                delete_volumes?: boolean;
+            };
             header?: never;
             path: {
                 cluster_id: components["parameters"]["ClusterId"];
@@ -1708,6 +1867,230 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             422: components["responses"]["Invalid"];
+            default: components["responses"]["OtherError"];
+        };
+    };
+    getVolumeService: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cluster_id: components["parameters"]["ClusterId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VolumeService"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            422: components["responses"]["Invalid"];
+            502: components["responses"]["BadGateway"];
+            default: components["responses"]["OtherError"];
+        };
+    };
+    createVolume: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cluster_id: components["parameters"]["ClusterId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VolumeCreate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Volume"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Invalid"];
+            502: components["responses"]["BadGateway"];
+            507: components["responses"]["NoSpace"];
+            default: components["responses"]["OtherError"];
+        };
+    };
+    getVolume: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cluster_id: components["parameters"]["ClusterId"];
+                /** @description One the service has not given is the id of no volume */
+                volume_id: components["parameters"]["VolumeId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Volume"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Invalid"];
+            502: components["responses"]["BadGateway"];
+            default: components["responses"]["OtherError"];
+        };
+    };
+    deleteVolume: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cluster_id: components["parameters"]["ClusterId"];
+                /** @description One the service has not given is the id of no volume */
+                volume_id: components["parameters"]["VolumeId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Being deleted, ask again */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description There is no such volume */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Invalid"];
+            502: components["responses"]["BadGateway"];
+            default: components["responses"]["OtherError"];
+        };
+    };
+    expandVolume: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cluster_id: components["parameters"]["ClusterId"];
+                /** @description One the service has not given is the id of no volume */
+                volume_id: components["parameters"]["VolumeId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VolumeExpand"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Volume"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Invalid"];
+            502: components["responses"]["BadGateway"];
+            507: components["responses"]["NoSpace"];
+            default: components["responses"]["OtherError"];
+        };
+    };
+    attachVolume: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cluster_id: components["parameters"]["ClusterId"];
+                /** @description One the service has not given is the id of no volume */
+                volume_id: components["parameters"]["VolumeId"];
+                /** @description The id of the VM, the `product_uuid` of the node */
+                node_id: components["parameters"]["VolumeNodeId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VolumeAttachment"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Invalid"];
+            502: components["responses"]["BadGateway"];
+            default: components["responses"]["OtherError"];
+        };
+    };
+    detachVolume: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cluster_id: components["parameters"]["ClusterId"];
+                /** @description One the service has not given is the id of no volume */
+                volume_id: components["parameters"]["VolumeId"];
+                /** @description The id of the VM, the `product_uuid` of the node */
+                node_id: components["parameters"]["VolumeNodeId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Being detached, ask again */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not attached */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Invalid"];
+            502: components["responses"]["BadGateway"];
             default: components["responses"]["OtherError"];
         };
     };

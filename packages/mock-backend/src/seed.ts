@@ -195,6 +195,7 @@ function clusters(s: Session) {
 
   const billing = addCluster(s, 3, 'billing', 'UPDATING', 40 * DAY, { kubernetes_version: '1.36' });
   billing.health.issues = [issue('CertificateExpiring', 'The certificate of the Kubernetes API is valid until 2027-01-10', billing.id)];
+  s.volumes.set(billing.id, 2);
   const spare = addGroup(s, 4, billing, 'workers', 40 * DAY - 5, [0, 1, 2], { status: 'UPDATING' });
   node(billing, null, 40 * DAY - 2);
   node(billing, spare, 40 * DAY - 8);
@@ -235,7 +236,7 @@ export function seed(s: Session, scenario: string) {
       s.versions.set(v.version, withDefault({ ...v, default_os: 'rocky-9' }));
   }
   const [autoscaling, provider] = s.info.dependencies;
-  if (scenario === 'old-autoscaling') Object.assign(autoscaling, { state: 'TooOld', version: '2.0.0', message: 'ovirt-autoscaling 2.0.0 is too old: 2.1.0 or later is needed' });
+  if (scenario === 'old-autoscaling') Object.assign(autoscaling, { state: 'TooOld', version: '2.0.0', message: 'ovirt-autoscaling 2.0.0 is too old: 2.1.1 or later is needed' });
   if (scenario === 'unavailable') {
     Object.assign(provider, { state: 'Unavailable', message: 'ovirt-provider-ovn does not answer: connection refused' });
     s.info.controller.healthy = false;

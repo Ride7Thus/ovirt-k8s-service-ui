@@ -13,6 +13,7 @@ info:
       `Authorization: Bearer <token>` or `X-Auth-Token: <token>`.
     - `/node/v1` is for ovks-node on the VMs of the clusters.
     - `/hooks/v1` takes the lifecycle hook messages of ovirt-autoscaling.
+    - `/csi/v1` is for the CSI driver in the clusters: persistent volumes on disks of oVirt.
 
     `/healthz` and `/metrics` are open and not part of this contract.
 
@@ -35,6 +36,8 @@ tags:
     description: Called by ovks-node
   - name: hooks
     description: Called by ovirt-autoscaling
+  - name: volumes
+    description: Called by the CSI driver of a cluster
 security:
   - userBearer: []
   - userToken: []
@@ -313,8 +316,15 @@ paths:
     delete:
       tags: [clusters]
       summary: Delete a cluster with its node groups
-      description: 409 with `deletion_protection`.
+      description: >-
+        409 with `deletion_protection`, and while the cluster has persistent volumes, unless
+        `delete_volumes` is set.
       operationId: deleteCluster
+      parameters:
+        - name: delete_volumes
+          in: query
+          description: Delete the persistent volumes with their data too
+          schema: {type: boolean, default: false}
       responses:
         '202':
           description: Accepted; the cluster is `DELETING` until it is gone
@@ -598,6 +608,168 @@ paths:
         '422': {$ref: '#/components/responses/Invalid'}
         default: {$ref: '#/components/responses/OtherError'}
 
+  /csi/v1/clusters/{cluster_id}:
+    parameters:
+      - {$ref: '#/components/parameters/ClusterId'}
+    get:
+      tags: [volumes]
+      summary: Whether volumes can be made
+      operationId: getVolumeService
+      security:
+        - volumeToken: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/VolumeService'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '502': {$ref: '#/components/responses/BadGateway'}
+        default: {$ref: '#/components/responses/OtherError'}
+
+  /csi/v1/clusters/{cluster_id}/volumes:
+    parameters:
+      - {$ref: '#/components/parameters/ClusterId'}
+    post:
+      tags: [volumes]
+      summary: Make a volume
+      description: >-
+        The same `name` again returns the same volume, whatever its size. The answer comes at once:
+        ask again until `status` is `Ready`. A creation that has `Failed` may be told only once, then there
+        is no such volume; the same request starts it anew.
+      operationId: createVolume
+      security:
+        - volumeToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/VolumeCreate'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Volume'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '502': {$ref: '#/components/responses/BadGateway'}
+        '507': {$ref: '#/components/responses/NoSpace'}
+        default: {$ref: '#/components/responses/OtherError'}
+
+  /csi/v1/clusters/{cluster_id}/volumes/{volume_id}:
+    parameters:
+      - {$ref: '#/components/parameters/ClusterId'}
+      - {$ref: '#/components/parameters/VolumeId'}
+    get:
+      tags: [volumes]
+      summary: A volume
+      operationId: getVolume
+      security:
+        - volumeToken: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Volume'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '502': {$ref: '#/components/responses/BadGateway'}
+        default: {$ref: '#/components/responses/OtherError'}
+    patch:
+      tags: [volumes]
+      summary: Make a volume larger
+      description: >-
+        It never becomes smaller. While `status` is `Expanding`, `size_bytes` is still the old size.
+      operationId: expandVolume
+      security:
+        - volumeToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/VolumeExpand'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Volume'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '502': {$ref: '#/components/responses/BadGateway'}
+        '507': {$ref: '#/components/responses/NoSpace'}
+        default: {$ref: '#/components/responses/OtherError'}
+    delete:
+      tags: [volumes]
+      summary: Delete a volume with its data
+      description: >-
+        A 204 is a fact, not a promise: the disk is not there. Also when there never was one.
+      operationId: deleteVolume
+      security:
+        - volumeToken: []
+      responses:
+        '202':
+          description: Being deleted, ask again
+        '204':
+          description: There is no such volume
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '502': {$ref: '#/components/responses/BadGateway'}
+        default: {$ref: '#/components/responses/OtherError'}
+
+  /csi/v1/clusters/{cluster_id}/volumes/{volume_id}/attachments/{node_id}:
+    parameters:
+      - {$ref: '#/components/parameters/ClusterId'}
+      - {$ref: '#/components/parameters/VolumeId'}
+      - {$ref: '#/components/parameters/VolumeNodeId'}
+    put:
+      tags: [volumes]
+      summary: Attach a volume to a node
+      description: >-
+        A volume is attached to one node at a time. Nodes are only the VMs of this cluster.
+      operationId: attachVolume
+      security:
+        - volumeToken: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/VolumeAttachment'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '502': {$ref: '#/components/responses/BadGateway'}
+        default: {$ref: '#/components/responses/OtherError'}
+    delete:
+      tags: [volumes]
+      summary: Detach a volume from a node
+      description: >-
+        A 204 is a fact, not a promise: the disk is not attached to this VM. Also when there is no such
+        volume or VM. A 409 tells why the engine does not detach it, a snapshot for one.
+      operationId: detachVolume
+      security:
+        - volumeToken: []
+      responses:
+        '202':
+          description: Being detached, ask again
+        '204':
+          description: Not attached
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '502': {$ref: '#/components/responses/BadGateway'}
+        default: {$ref: '#/components/responses/OtherError'}
+
 components:
   securitySchemes:
     userBearer:
@@ -621,6 +793,12 @@ components:
       description: >-
         `sha256=` and the hex HMAC-SHA256 of `<timestamp>.<body>`, where the timestamp is the
         header `X-Autoscaling-Timestamp`, Unix seconds, at most 300 s off
+    volumeToken:
+      type: http
+      scheme: bearer
+      description: >-
+        A projected token of the service account `kube-system/ovks-csi-controller` of the cluster,
+        with the audience `ovks-csi`
 
   parameters:
     ClusterId:
@@ -643,6 +821,19 @@ components:
       in: path
       required: true
       schema: {$ref: '#/components/schemas/NodeOs'}
+
+    VolumeId:
+      name: volume_id
+      in: path
+      required: true
+      description: One the service has not given is the id of no volume
+      schema: {type: string, maxLength: 128}
+    VolumeNodeId:
+      name: node_id
+      in: path
+      required: true
+      description: The id of the VM, the `product_uuid` of the node
+      schema: {type: string, maxLength: 128}
 
   headers:
     RetryAfter:
@@ -685,6 +876,13 @@ components:
           schema: {$ref: '#/components/schemas/Error'}
     BadGateway:
       description: A service this one depends on did not answer, or failed
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    NoSpace:
+      description: >-
+        The storage domain has not enough space. Thin volumes can promise more than there is, so this
+        comes for them only when it is almost full
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
@@ -1434,3 +1632,61 @@ components:
         EC2InstanceId: {type: string, format: uuid, nullable: true}
         VmName: {type: string, nullable: true}
         HeartbeatDeadline: {type: string, format: date-time}
+
+    # ---- volumes
+    VolumeService:
+      type: object
+      required: [storage_domains]
+      properties:
+        storage_domains:
+          type: array
+          description: The names of the ones volumes can be in
+          items: {type: string}
+    VolumeCreate:
+      type: object
+      additionalProperties: false
+      required: [name, size_bytes]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 200}
+        size_bytes:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 1125899906842624
+          description: Rounded up to a MiB; 0 is 1 MiB
+        parameters:
+          type: object
+          description: >-
+            The parameters of the StorageClass: `storageDomainName` or `diskProfileName`, without
+            either the storage domain with the most space; `storageDomainSelectionPolicy`, only
+            `leastUsed`; `thinProvisioning`, `true` by default. `fsType` and `csi.storage.k8s.io/...`
+            are ignored
+          additionalProperties: {type: string}
+    VolumeExpand:
+      type: object
+      additionalProperties: false
+      required: [size_bytes]
+      properties:
+        size_bytes: {type: integer, format: int64, minimum: 0, maximum: 1125899906842624}
+    VolumeStatus:
+      type: string
+      enum: [Creating, Ready, Expanding, Failed]
+    Volume:
+      type: object
+      required: [id, name, size_bytes, status, error]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        size_bytes: {type: integer, format: int64, description: The size the disk has now}
+        status: {$ref: '#/components/schemas/VolumeStatus'}
+        error: {type: string, nullable: true, description: Only with `Failed`}
+    VolumeAttachment:
+      type: object
+      required: [disk_id, disk_interface, status]
+      properties:
+        disk_id: {type: string, description: The serial number of the device in the VM}
+        disk_interface: {type: string, example: virtio_scsi}
+        status:
+          type: string
+          x-go-type-name: VolumeAttachmentStatus
+          enum: [Attaching, Attached]

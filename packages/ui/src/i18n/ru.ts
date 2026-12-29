@@ -164,6 +164,8 @@ export const ru: Record<MessageKey, string> = {
   'cluster.removeBalancer': 'балансировщик API',
   'cluster.removeAddress': 'floating IP {address}',
   'cluster.removeData': 'Все данные на дисках узлов будут потеряны.',
+  'cluster.removeVolumes': 'Удалить и постоянные тома вместе с данными',
+  'cluster.removeVolumesHelp': 'Иначе кластер, у которого они есть, не удалится',
   'cluster.removeType': 'Для подтверждения введите {name}:',
   'cluster.protected': 'Включена защита от удаления',
   'cluster.protectedHelp': 'Чтобы удалить кластер, выключите её.',

@@ -229,8 +229,13 @@ const HANDLERS: Record<string, Handler> = {
     const row = clusterOf(s, c);
     if (row.status !== 'DELETING') {
       if (row.deletion_protection) throw new HttpError(409, 'The deletion protection of the cluster is on');
+      const volumes = s.volumes.get(row.id) ?? 0;
+      if (volumes && c.query.delete_volumes !== 'true') {
+        throw new HttpError(409, `The cluster has ${volumes} persistent volumes: delete them in Kubernetes first, or set delete_volumes`);
+      }
       Object.assign(row, { status: 'DELETING', status_reason: null });
-      s.event(row.id, 'ClusterDeleting', 'The deletion of the cluster was asked for', { user: true });
+      const data = volumes ? `, with the data of its ${volumes} persistent volumes` : '';
+      s.event(row.id, 'ClusterDeleting', `The deletion of the cluster was asked for${data}`, { user: true });
     }
     return { status: 202, body: s.clusterView(row) };
   },

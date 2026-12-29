@@ -1,3 +1,3 @@
 repository: ovirt-k8s-service
-commit: 150cf0d372c00f0f64d3b5485d44be050a23ac20
+commit: 1df5f19058e05f2c4bd4601357760ceb106ff30c
 path: api/openapi

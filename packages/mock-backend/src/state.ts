@@ -72,6 +72,8 @@ export class Session {
   readonly versions = new Map<string, KubernetesVersion>();
   readonly clusters = new Map<string, ClusterRow>();
   readonly groups = new Map<string, GroupRow>();
+  /** how many persistent volumes a cluster has */
+  readonly volumes = new Map<string, number>();
   nodes: NodeRow[] = [];
   /** oldest first */
   events: EventRow[] = [];
@@ -98,7 +100,7 @@ export class Session {
       controller: { healthy: true },
       control_plane_replicas: [1],
       dependencies: [
-        { name: 'autoscaling', state: 'Ok', version: '2.1.0', min_version: '2.1.0', message: null },
+        { name: 'autoscaling', state: 'Ok', version: '2.1.1', min_version: '2.1.1', message: null },
         { name: 'provider-ovn', state: 'Ok', version: null, min_version: null, message: null },
         { name: 'engine', state: 'Ok', version: '4.5.6', min_version: null, message: null },
       ],

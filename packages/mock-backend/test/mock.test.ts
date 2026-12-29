@@ -84,13 +84,16 @@ describe('mock of ovirt-k8s-service', () => {
     expect((await call('DELETE', `/clusters/${IDS.cluster(1)}`)).statusCode).toBe(409);
     await call('PATCH', `/clusters/${IDS.cluster(1)}`, { deletion_protection: false });
     expect((await call('DELETE', `/clusters/${IDS.cluster(1)}`)).statusCode).toBe(202);
+    // one with persistent volumes
+    expect((await call('DELETE', `/clusters/${IDS.cluster(3)}`)).statusCode).toBe(409);
+    expect((await call('DELETE', `/clusters/${IDS.cluster(3)}?delete_volumes=true`)).statusCode).toBe(202);
   });
 
   it('creates nothing with an old ovirt-autoscaling', async () => {
     const t = await session('old-autoscaling');
     const r = await call('POST', '/clusters', NEW, t);
     expect(r.statusCode).toBe(502);
-    expect(r.json().detail).toContain('2.1.0 or later');
+    expect(r.json().detail).toContain('2.1.1 or later');
   });
 
   it('keeps a version clusters have', async () => {

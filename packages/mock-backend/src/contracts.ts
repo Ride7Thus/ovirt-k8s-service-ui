@@ -1,7 +1,7 @@
 // Loads contracts/ovks-v1.yaml (the OpenAPI 3.0 contract of
 // ovirt-k8s-service) and validates requests and responses against it with
 // Ajv. `nullable` of OpenAPI 3.0 is not JSON Schema: it becomes a type list
-// here. Only /v1 is served: /node/v1 is for the VMs of the clusters, /hooks/v1
+// here. Only /v1 is served: /node/v1 and /csi/v1 are for the clusters, /hooks/v1
 // for ovirt-autoscaling. Ajv and ajv-formats are CommonJS: their default
 // export may come wrapped in `default`.
 import { readFileSync } from 'node:fs';

@@ -36,7 +36,7 @@ test.describe('Clusters', () => {
 
   test('an old ovirt-autoscaling: New is off', async ({ page, openApp }) => {
     await openApp('/clusters', { scenario: 'old-autoscaling' });
-    await expect(page.getByTestId('creation-blocked')).toContainText('autoscaling 2.0.0 is too old: the service needs 2.1.0 or later.');
+    await expect(page.getByTestId('creation-blocked')).toContainText('autoscaling 2.0.0 is too old: the service needs 2.1.1 or later.');
     await expect(page.getByTestId('action-new')).toBeDisabled();
     await shot(page, S, '05-old-autoscaling');
   });
@@ -79,6 +79,26 @@ test.describe('Clusters', () => {
     await tick(token);
     await page.getByRole('button', { name: 'Refresh' }).click();
     await expect(page.getByTestId('link-staging')).toHaveCount(0);
+  });
+
+  test('the persistent volumes are deleted only when asked for', async ({ page, openApp }) => {
+    const token = await openApp('/clusters');
+    await selectRow(page, 'clusters', 'billing');
+    await page.getByTestId('action-remove').click();
+    const d = dialog(page, 'cluster-remove');
+    await d.locator('#remove-name').fill('billing');
+    await expect(d.locator('#remove-volumes')).not.toBeChecked();
+    const first = page.waitForRequest((r) => r.method() === 'DELETE');
+    await d.getByTestId('dialog-ok').click();
+    expect((await first).url()).not.toContain('delete_volumes');
+    await expect(d).toContainText('The cluster has 2 persistent volumes');
+    await shot(page, S, '11-remove-volumes');
+    await d.locator('#remove-volumes').check();
+    const second = page.waitForRequest((r) => r.method() === 'DELETE');
+    await d.getByTestId('dialog-ok').click();
+    expect((await second).url()).toContain('delete_volumes=true');
+    await expect(d).toHaveCount(0);
+    expect((await mockState(token)).clusters.find((c) => c.name === 'billing')).toMatchObject({ status: 'DELETING' });
   });
 
   test('a protected cluster leads to Edit', async ({ page, openApp }) => {

@@ -7,7 +7,7 @@ test.describe('Service info', () => {
   test('the service, what it needs, the UI', async ({ page, openApp }) => {
     await openApp('/service');
     await expect(page.getByTestId('controller-state')).toContainText('Healthy');
-    await expect(page.getByTestId('dependency-autoscaling')).toContainText('available (version 2.1.0, 2.1.0 or later needed)');
+    await expect(page.getByTestId('dependency-autoscaling')).toContainText('available (version 2.1.1, 2.1.1 or later needed)');
     await expect(page.getByTestId('service-ui')).toContainText('0.1.0-test');
     await expect(page.getByTestId('engine-state')).toContainText('available');
     await expect(page.getByTestId('provider-state')).toContainText('available');
