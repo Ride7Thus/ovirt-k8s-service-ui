@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import type { Cluster, KubernetesVersion, NodeGroup } from '@k8s-ui/shared';
 import { useApi } from '../../app/auth';
-import { keys, useApiMutation, useNodeGroups, useNodes, useRefreshCluster, useVersions } from '../../app/data';
+import { keys, useApiMutation, useInfo, useNodeGroups, useNodes, useRefreshCluster, useVersions } from '../../app/data';
 import { sizeText } from '../../app/format';
 import { Capacity, StatusLabel, Tag, TagChips } from '../../components/Bits';
 import { Fields } from '../../components/Details';
@@ -11,7 +11,7 @@ import { ConfirmRemove, FormModal } from '../../components/Dialogs';
 import { fieldError, fieldHelp } from '../../components/fields';
 import { ResourceList, type Column } from '../../components/ResourceList';
 import { useT } from '../../i18n';
-import { groupBody, groupChanges, groupErrors, GroupFields, groupForm, isResized, isValid, type GroupForm } from './groupForm';
+import { groupBody, groupChanges, groupErrors, GroupFields, groupForm, isResized, isValid, newGroup, roomOf, type GroupForm } from './groupForm';
 
 /** The node group of the wizard that was refused after its cluster was made: goes with the navigation. */
 export interface GroupDraft {
@@ -144,7 +144,7 @@ export function NodeGroupsTab({ cluster }: { cluster: Cluster }) {
           group={dialog.kind === 'edit' ? dialog.group : undefined}
           form={dialog.kind === 'new' ? dialog.form : undefined}
           images={images}
-          taken={(groups.data ?? []).map((g) => g.name)}
+          others={(groups.data ?? []).filter((g) => dialog.kind !== 'edit' || g.id !== dialog.group.id)}
           onClose={() => setDialog(null)}
           // the refused one is made now
           onSaved={() => draft && navigate(location.pathname, { replace: true, state: null })}
@@ -162,7 +162,7 @@ function GroupDialog({
   group,
   form,
   images,
-  taken,
+  others,
   onClose,
   onSaved,
 }: {
@@ -170,14 +170,20 @@ function GroupDialog({
   group?: NodeGroup;
   form?: GroupForm;
   images: KubernetesVersion['images'];
-  taken: string[];
+  /** the other node groups of the cluster */
+  others: NodeGroup[];
   onClose: () => void;
   onSaved: () => void;
 }) {
   const { t } = useT();
   const api = useApi();
-  const [f, setF] = useState(() => form ?? groupForm(group));
-  const errors = groupErrors(f, t, group ? [] : taken, group);
+  const room = roomOf(useInfo().data, cluster.control_plane.replicas, others);
+  // the limit may come after the dialog is open: a field that is as it was follows it
+  const initial = form ?? (group ? groupForm(group) : newGroup(room?.left));
+  const [changed, setChanged] = useState<Partial<GroupForm>>({});
+  const f = { ...initial, ...changed };
+  const setF = (next: GroupForm) => setChanged(Object.fromEntries(Object.entries(next).filter(([k, v]) => v !== initial[k as keyof GroupForm])));
+  const errors = groupErrors(f, t, { taken: group ? [] : others.map((g) => g.name), room, group });
   const changes = group && groupChanges(f, group);
 
   const save = useApiMutation(
@@ -198,7 +204,7 @@ function GroupDialog({
       canSubmit={isValid(errors) && (!changes || Object.keys(changes).length > 0)}
     >
       {!group && cluster.status === 'CREATING' && <Alert variant="info" isInline isPlain title={t('group.later')} data-testid="group-later" />}
-      <GroupFields form={f} onChange={setF} errors={errors} cluster={{ os: cluster.os, images }} existing={group} />
+      <GroupFields form={f} onChange={setF} errors={errors} cluster={{ os: cluster.os, images }} room={room} existing={group} />
       {changes && isResized(changes) && <Alert variant="warning" isInline title={t('group.replaces')} data-testid="group-replaces" />}
     </FormModal>
   );

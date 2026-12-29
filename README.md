@@ -13,8 +13,8 @@ has not been used with a real oVirt yet.
   subnets and routers of ovirt-provider-ovn and the vNIC profiles and clusters
   of the engine, and tells which subnets a cluster cannot use and why.
 - A cluster: the steps of its creation, its problems with what to do about
-  them, its network and resources; edit, deletion protection, remove, a
-  kubeconfig for a limited time.
+  them, its network and resources; edit, deletion protection, upgrade,
+  remove, a kubeconfig for a limited time.
 - Node groups: size, labels, taints, operating system, size of the VMs; scale,
   edit, upgrade to a newer image, remove.
 - Nodes: the lifecycle state of the VM next to the state in Kubernetes, and why

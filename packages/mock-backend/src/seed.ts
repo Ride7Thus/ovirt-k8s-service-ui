@@ -1,7 +1,7 @@
 // What a session starts with. `default` has a cluster in every status, with
 // problems and without, a DEGRADED node group and a node of every kind.
 import type { Cluster, ClusterStep, HealthIssue, Node, NodeGroup } from '@k8s-ui/shared';
-import { NOW, STEPS, withDefault, type Session } from './state';
+import { NOW, STEPS, withDefault, type Session, type ClusterRow } from './state';
 
 export const SCENARIOS = ['default', 'empty', 'no-versions', 'old-autoscaling', 'unavailable'] as const;
 export type Scenario = (typeof SCENARIOS)[number];
@@ -83,9 +83,9 @@ function progress(created: number, at?: { step: ClusterStep['step']; state: 'Run
   });
 }
 
-function addCluster(s: Session, n: number, name: string, status: Cluster['status'], created: number, o: Partial<Cluster> = {}) {
+function addCluster(s: Session, n: number, name: string, status: Cluster['status'], created: number, o: Partial<Cluster & { template_id: string }> = {}) {
   const version = o.kubernetes_version ?? '1.37';
-  const c: Omit<Cluster, 'summary'> = {
+  const c: ClusterRow = {
     id: IDS.cluster(n),
     name,
     status,
@@ -110,7 +110,8 @@ function addCluster(s: Session, n: number, name: string, status: Cluster['status
     tags: {},
     health: { issues: [] },
     progress: progress(created),
-    resources: { autoscaling_group_id: IDS.other(n * 10 + 1), load_balancer_id: IDS.other(n * 10 + 2), floating_ip_id: IDS.other(n * 10 + 3) },
+    resources: { autoscaling_group_id: IDS.other(n * 10 + 1), load_balancer_id: IDS.other(n * 10 + 2), floating_ip_id: IDS.other(n * 10 + 3), data_disk_id: IDS.other(n * 10 + 4) },
+    template_id: s.versions.get(version)?.template_id ?? null,
     created_at: ago(created),
     updated_at: ago(Math.max(created - 10, 1)),
     ...o,
@@ -200,16 +201,22 @@ function clusters(s: Session) {
   s.event(prod.id, 'NodeGroupDegraded', 'db: Fewer nodes than desired are ready: 2', { warning: true, time: ago(8) });
   s.event(prod.id, 'KubeconfigIssued', 'A kubeconfig was issued, valid until 2026-12-29T10:30:00Z', { user: true, time: ago(90) });
 
-  const staging = addCluster(s, 2, 'staging', 'ACTIVE', 60 * DAY, { kubernetes_version: '1.35' });
+  const staging = addCluster(s, 2, 'staging', 'ACTIVE', 60 * DAY, {
+    kubernetes_version: '1.35',
+    // made before the catalog got the image of 1.35.12
+    platform_version: '1.35.11',
+    template_id: IDS.template(8),
+  });
   const workers = addGroup(s, 3, staging, 'workers', 60 * DAY - 5, [1, 2, 4], { autoscaling: true });
   node(staging, null, 60 * DAY - 2);
   for (let i = 0; i < 2; i++) node(staging, workers, 60 * DAY - 20 - i);
 
-  const billing = addCluster(s, 3, 'billing', 'UPDATING', 40 * DAY, { kubernetes_version: '1.36' });
+  const billing = addCluster(s, 3, 'billing', 'UPDATING', 40 * DAY, { kubernetes_version: '1.36', status_reason: 'The new control plane node is not ready yet' });
   billing.health.issues = [issue('CertificateExpiring', 'The certificate of the Kubernetes API is valid until 2027-01-10', billing.id)];
   s.volumes.set(billing.id, 2);
   const spare = addGroup(s, 4, billing, 'workers', 40 * DAY - 5, [0, 1, 2], { status: 'UPDATING' });
-  node(billing, null, 40 * DAY - 2);
+  node(billing, null, 4, { ...starting, bootstrap_state: 'Running', bootstrap_message: 'kubeadm init' });
+  s.event(billing.id, 'ClusterUpgrade', 'The upgrade of the control plane to the image of 1.36.8 was asked for', { user: true, time: ago(7) });
   node(billing, spare, 40 * DAY - 8);
 
   const dev = addCluster(s, 4, 'dev', 'CREATING', 42, {

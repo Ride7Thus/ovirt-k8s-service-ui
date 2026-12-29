@@ -31,7 +31,10 @@ test.describe('Kubernetes versions', () => {
     await d.locator('#version-os').fill('debian-13');
     await expect(d.getByTestId('error-version-os')).toHaveText('This version is in the catalog already with this operating system');
     await expect(d.locator('#version-default')).not.toBeChecked();
+    await d.locator('#version-version').fill('1.39');
+    await expect(d.getByTestId('error-version-version')).toHaveText('This version of ovirt-k8s-service supports only 1.35, 1.36, 1.37, 1.38');
     await d.locator('#version-version').fill('1.38');
+    await expect(d.getByTestId('error-version-version')).toHaveCount(0);
     await expect(d.locator('#version-default')).toBeChecked();
     await expect(d.locator('#version-default')).toBeDisabled();
     await d.locator('#version-patch').fill('1.37.4');

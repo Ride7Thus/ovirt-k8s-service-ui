@@ -14,6 +14,7 @@ import {
   sshKeys,
   type ClusterCreate,
   type ClusterUpdate,
+  type ClusterUpgrade,
   type KubernetesVersion,
   type KubernetesVersionCreate,
   type KubernetesVersionUpdate,
@@ -124,6 +125,15 @@ function checkGroup(b: NodeGroupUpdate, scaling: NodeGroupCreate['scaling']) {
   if (t.problem) throw invalid(`taints.${t.row}.key`, t.problem.code === 'taintDuplicate' ? 'there is another taint with this key and effect' : 'the key must be a name of up to 63 letters');
 }
 
+/** A cluster with one control plane node has room for so many workers. */
+function checkRoom(s: Session, cluster: { id: string; control_plane: { replicas: number } }, max: number, id?: string) {
+  if (cluster.control_plane.replicas !== 1) return;
+  const limit = s.info.thin_cluster_max_nodes;
+  const others = s.groupsOf(cluster.id).filter((g) => g.id !== id && g.status !== 'DELETING');
+  const left = Math.max(limit - others.reduce((sum, g) => sum + g.scaling.max_size, 0), 0);
+  if (max > left) throw invalid('scaling.max_size', `must be at most ${left}: a cluster with one control plane node can have ${limit} workers, counted by the max_size of all its node groups`);
+}
+
 const taintsOf = (taints: NodeGroupCreate['taints']) => (taints ?? []).map((t) => ({ value: '', ...t }));
 
 const HANDLERS: Record<string, Handler> = {
@@ -134,6 +144,8 @@ const HANDLERS: Record<string, Handler> = {
   createKubernetesVersion: (s, c) => {
     const b = c.body as KubernetesVersionCreate;
     checkPatchOf(b.version, b.patch);
+    const supported = s.info.kubernetes_versions;
+    if (!supported.includes(b.version)) throw invalid('version', `this version of the service does not support Kubernetes ${b.version}, only ${supported.join(', ')}`);
     checkTemplate(s, b.template_id);
     if (s.versions.has(b.version)) throw new HttpError(409, 'This version is in the catalog already');
     const row = withDefault({ version: b.version, status: b.status ?? 'available', default_os: b.os, images: [{ os: b.os, patch: b.patch, template_id: b.template_id }] });
@@ -211,7 +223,8 @@ const HANDLERS: Record<string, Handler> = {
       tags: b.tags ?? {},
       health: { issues: [] },
       progress: STEPS.map((step, i) => ({ step, state: i ? ('Pending' as const) : ('Running' as const), started_at: i ? null : now, finished_at: null, message: null })),
-      resources: { autoscaling_group_id: null, load_balancer_id: null, floating_ip_id: null },
+      resources: { autoscaling_group_id: null, load_balancer_id: null, floating_ip_id: null, data_disk_id: null },
+      template_id: null,
       created_at: now,
       updated_at: now,
     };
@@ -224,6 +237,33 @@ const HANDLERS: Record<string, Handler> = {
     if (row.status === 'DELETING') throw new HttpError(409, 'The cluster is being deleted');
     checkSettings(c.body as ClusterUpdate);
     return ok(s.clusterView(Object.assign(row, c.body as ClusterUpdate, { updated_at: s.now() })));
+  },
+  upgradeCluster: (s, c) => {
+    const row = clusterOf(s, c);
+    const conflict = (detail: string) => new HttpError(409, detail);
+    if (row.status === 'DELETING') throw conflict('The cluster is being deleted');
+    const updating = row.status === 'UPDATING';
+    if (!updating && row.status !== 'ACTIVE') throw conflict('The cluster is not active');
+    if (!row.resources.data_disk_id) throw conflict('The control plane has no data disk: its data cannot move to another VM');
+    const minor = (v: string) => Number(v.split('.')[1]);
+    const wanted = (c.body as ClusterUpgrade).kubernetes_version ?? row.kubernetes_version;
+    const step = minor(wanted) - minor(row.kubernetes_version);
+    // only another image of the same version: the way out of a broken one
+    if (updating && (step || s.imageOf(row)?.template_id === row.template_id)) throw conflict('The control plane is being upgraded');
+    if (step < 0) throw invalid('kubernetes_version', `is older than the one the cluster has, ${row.kubernetes_version}`);
+    if (step > 1) throw invalid('kubernetes_version', `is more than one after ${row.kubernetes_version}: take them one at a time`);
+    const version = s.versions.get(wanted);
+    if (!version) throw invalid('kubernetes_version', 'is not in the catalog');
+    if (step && version.status !== 'available') throw invalid('kubernetes_version', `is ${version.status}: clusters cannot be upgraded to it`);
+    const image = version.images.find((i) => i.os === row.os);
+    if (!image) throw conflict('The version has no image of the operating system of the control plane');
+    const late = s.groupsOf(row.id).filter((g) => minor(wanted) - minor(g.kubernetes_version) > 3);
+    if (late.length) throw conflict(`The nodes would be too old for this version. Upgrade these node groups first: ${late.map((g) => g.name).join(', ')}`);
+    if (image.template_id !== row.template_id) {
+      Object.assign(row, { status: 'UPDATING', status_reason: null, kubernetes_version: wanted, platform_version: image.patch, template_id: image.template_id, updated_at: s.now() });
+      s.event(row.id, 'ClusterUpgrade', `The upgrade of the control plane to the image of ${image.patch} was asked for`, { user: true });
+    }
+    return ok(s.clusterView(row));
   },
   deleteCluster: (s, c) => {
     const row = clusterOf(s, c);
@@ -275,6 +315,7 @@ const HANDLERS: Record<string, Handler> = {
     if (!image) throw invalid('os', `Kubernetes ${cluster.kubernetes_version} has no image of it, only of: ${systems(s.versions.get(cluster.kubernetes_version)!)}`);
     if (cluster.status === 'FAILED' || cluster.status === 'DELETING') throw new HttpError(409, 'The cluster has failed or is being deleted');
     if (s.groupsOf(cluster.id).some((g) => g.name === b.name)) throw new HttpError(409, 'The cluster has a node group with this name');
+    checkRoom(s, cluster, b.scaling.max_size);
     const now = s.now();
     const row = {
       id: s.id(),
@@ -309,6 +350,7 @@ const HANDLERS: Record<string, Handler> = {
       if (scaling.min_size <= scaling.max_size) scaling.desired_size = Math.min(Math.max(scaling.desired_size, scaling.min_size), scaling.max_size);
     }
     checkGroup(b, scaling);
+    if (scaling.max_size > row.scaling.max_size) checkRoom(s, s.clusters.get(row.cluster_id)!, scaling.max_size, row.id);
     const resized = (['cpu', 'memory_gb', 'disk_size_gb'] as const).some((k) => b[k] !== undefined && b[k] !== row[k]);
     Object.assign(row, b, { scaling, taints: b.taints ? taintsOf(b.taints) : row.taints, updated_at: s.now() });
     if (row.status === 'ACTIVE' && resized) row.status = 'UPDATING';
@@ -319,6 +361,7 @@ const HANDLERS: Record<string, Handler> = {
     const row = groupOf(s, c);
     if (row.status === 'DELETING') throw new HttpError(409, 'The node group is being deleted');
     const cluster = s.clusters.get(row.cluster_id)!;
+    if (cluster.status === 'UPDATING') throw new HttpError(409, 'The control plane is being upgraded: the node groups come after it');
     const image = s.imageOf(cluster, row.os);
     if (!image) throw new HttpError(409, 'The Kubernetes version of the cluster has no image of the operating system of the node group');
     if (image.template_id !== row.template_id) {

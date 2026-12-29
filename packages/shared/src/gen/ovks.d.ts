@@ -51,7 +51,10 @@ export interface paths {
         /** The catalog of Kubernetes versions */
         get: operations["listKubernetesVersions"];
         put?: never;
-        /** Add a version */
+        /**
+         * Add a version
+         * @description 422 for a version the service does not support, see `kubernetes_versions` of `/v1/info`.
+         */
         post: operations["createKubernetesVersion"];
         delete?: never;
         options?: never;
@@ -153,6 +156,28 @@ export interface paths {
         head?: never;
         /** Change a cluster */
         patch: operations["updateCluster"];
+        trace?: never;
+    };
+    "/v1/clusters/{cluster_id}/upgrade": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cluster_id: components["parameters"]["ClusterId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upgrade the control plane of a cluster
+         * @description The control plane VM is replaced by one from the image the catalog has now for its operating system. Its data moves to the new VM. The Kubernetes API does not answer for some minutes meanwhile; the pods on the workers go on. Without `kubernetes_version` the cluster keeps its version and gets a newer image of it, see `upgrade_available`; the next version may be given, one at a time and never an older one. The node groups stay as they are: upgrade them afterwards. There is no way back to the version of before. When the new VM does not come up with its image, put another one of the same version into the catalog and ask again.
+         */
+        post: operations["upgradeCluster"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/clusters/{cluster_id}/kubeconfig": {
@@ -479,6 +504,13 @@ export interface components {
             dependencies: components["schemas"]["Dependency"][];
             /** @description The numbers of control plane nodes this version of the service can create */
             control_plane_replicas: components["schemas"]["ControlPlaneReplicas"][];
+            /**
+             * Format: int32
+             * @description How many workers a cluster with one control plane node can have: the `max_size` of its node groups together. A larger one is refused with 422
+             */
+            thin_cluster_max_nodes: number;
+            /** @description The minor versions this version of the service supports. The catalog takes no others */
+            kubernetes_versions: components["schemas"]["MinorVersion"][];
         };
         ControllerInfo: {
             /** @description A controller is active and works through the clusters */
@@ -695,8 +727,10 @@ export interface components {
             status_reason: string | null;
             kubernetes_version: components["schemas"]["MinorVersion"];
             os: components["schemas"]["NodeOs"];
-            /** @description The release the control plane runs, e.g. 1.37.5 */
+            /** @description The release the control plane runs, e.g. 1.37.5; while it is `UPDATING`, the one it gets */
             platform_version: string | null;
+            /** @description The catalog has another image for the version and the operating system of the control plane */
+            upgrade_available: boolean;
             /** @description The Kubernetes API, e.g. https://203.0.113.10:6443 */
             endpoint: string | null;
             /** @description The CA certificate of the cluster, PEM in base64 as in a kubeconfig */
@@ -754,11 +788,16 @@ export interface components {
             finished_at: string | null;
             message: string | null;
         };
+        ClusterUpgrade: {
+            kubernetes_version?: components["schemas"]["MinorVersion"];
+        };
         /** @description The objects of the cluster in the other services; null until they are created */
         ClusterResources: {
             autoscaling_group_id: string | null;
             load_balancer_id: string | null;
             floating_ip_id: string | null;
+            /** @description The disk of the engine with all data of the cluster (etcd); it outlives the control plane VM */
+            data_disk_id: string | null;
         };
         KubeconfigRequest: {
             /**
@@ -955,6 +994,22 @@ export interface components {
             hosts: components["schemas"]["HostsEntry"][];
             /** @description What replaces `hosts` once kubeadm is done; empty when they stay */
             hosts_after: components["schemas"]["HostsEntry"][];
+            data_disk?: components["schemas"]["DataDisk"];
+        };
+        /** @description A disk of the VM to mount before kubeadm runs. The data on it is of the cluster, not of the VM. */
+        DataDisk: {
+            /**
+             * Format: uuid
+             * @description The serial number of the disk
+             */
+            id: string;
+            /**
+             * @description Where it is mounted
+             * @example /var/lib/etcd
+             */
+            path: string;
+            /** @description Whether it is a new cluster. If not, a disk without data must not be used. */
+            may_be_empty: boolean;
         };
         BootstrapFile: {
             /** @description An absolute path */
@@ -1542,6 +1597,38 @@ export interface operations {
         };
         responses: {
             /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Cluster"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["OtherError"];
+        };
+    };
+    upgradeCluster: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cluster_id: components["parameters"]["ClusterId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClusterUpgrade"];
+            };
+        };
+        responses: {
+            /** @description The cluster is `UPDATING` until the new control plane works */
             200: {
                 headers: {
                     [name: string]: unknown;

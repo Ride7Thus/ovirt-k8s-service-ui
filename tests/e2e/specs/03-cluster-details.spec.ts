@@ -21,6 +21,7 @@ test.describe('Cluster', () => {
     await expect(fields).toContainText('internet');
     await expect(fields).toContainText('admin@example');
     await expect(page.getByTestId('lb-id')).toContainText(IDS.other(12));
+    await expect(page.getByTestId('data-disk-id')).toContainText(IDS.other(14));
     await expect(page.getByTestId('progress')).toHaveCount(0);
     await shot(page, S, '01-general');
     const [file] = await Promise.all([page.waitForEvent('download'), page.getByTestId('download-ca').click()]);
@@ -71,6 +72,16 @@ test.describe('Cluster', () => {
     await page.getByRole('button', { name: 'Refresh' }).click();
     await expect(page.getByText('Cluster demo was removed')).toBeVisible();
     await expect(page.getByTestId('page-title')).toHaveText('Clusters');
+  });
+
+  test('an upgrade tells what it waits for', async ({ page, openApp }) => {
+    const token = await openApp(at(3));
+    await expect(page.getByTestId('cluster-updating')).toContainText('The new control plane node is not ready yet');
+    await shot(page, S, '07-updating');
+    await tick(token, 2);
+    await page.reload();
+    await expect(page.getByTestId('fields').first()).toContainText('Active');
+    await expect(page.getByTestId('cluster-updating')).toHaveCount(0);
   });
 
   test('an unknown cluster', async ({ page, openApp }) => {

@@ -56,8 +56,8 @@ export const STEPS: ClusterStep['step'][] = [
   'Ready',
 ];
 
-type ClusterRow = Omit<Cluster, 'summary'>;
-/** `template_id` is the image its nodes have; the answers only tell whether there is another. */
+/** `template_id` is the image the nodes have; the answers only tell whether there is another. */
+export type ClusterRow = Omit<Cluster, 'summary' | 'upgrade_available'> & { template_id: string | null };
 type GroupRow = Omit<NodeGroup, 'nodes_ready' | 'upgrade_available'> & { template_id: string };
 export type NodeRow = Node & { cluster_id: string };
 export type EventRow = ClusterEvent & { cluster_id: string };
@@ -100,6 +100,8 @@ export class Session {
       commit: '80737a9',
       controller: { healthy: true },
       control_plane_replicas: [1],
+      thin_cluster_max_nodes: 10,
+      kubernetes_versions: ['1.35', '1.36', '1.37', '1.38'],
       dependencies: [
         { name: 'autoscaling', state: 'Ok', version: '2.1.1', min_version: '2.1.1', message: null },
         { name: 'provider-ovn', state: 'Ok', version: null, min_version: null, message: null },
@@ -160,10 +162,12 @@ export class Session {
     return { ...g, upgrade_available: !!image && image.template_id !== template_id, nodes_ready: this.nodesOf(g.cluster_id, g.id).filter((n) => n.kubernetes_ready).length };
   }
 
-  clusterView(c: ClusterRow): Cluster {
+  clusterView({ template_id, ...c }: ClusterRow): Cluster {
     const groups = this.groupsOf(c.id);
+    const image = this.imageOf(c);
     return {
       ...c,
+      upgrade_available: !!image && template_id !== null && image.template_id !== template_id,
       summary: {
         node_groups: groups.length,
         nodes_ready: this.nodesOf(c.id).filter((n) => n.kubernetes_ready).length,
@@ -198,6 +202,7 @@ export class Session {
     for (const c of [...this.clusters.values()]) {
       if (c.status === 'CREATING') this.advance(c);
       else if (c.status === 'DELETING') this.remove(c);
+      else if (c.status === 'UPDATING') this.replace(c);
       if (c.status === 'ACTIVE' || c.status === 'UPDATING') for (const g of this.groupsOf(c.id)) this.settle(c, g);
     }
   }
@@ -220,6 +225,8 @@ export class Session {
         break;
       case 'ControlPlaneGroup':
         c.resources.autoscaling_group_id = this.id();
+        c.resources.data_disk_id = this.id();
+        c.template_id = this.imageOf(c)?.template_id ?? null;
         this.addNode(c, null, { bootstrap_state: 'Waiting', lifecycle_state: 'Pending:Wait', kubernetes_ready: false, kubelet_version: null });
         break;
       case 'ApiAvailable':
@@ -233,6 +240,24 @@ export class Session {
     }
     const next = c.progress.find((s) => s.state === 'Pending');
     if (next) Object.assign(next, { state: 'Running', started_at: now });
+  }
+
+  /** The control plane VM of an upgrade: the old one goes, another one starts, the API is back. */
+  private replace(c: ClusterRow) {
+    const [node] = this.nodesOf(c.id, null);
+    const release = `v${c.platform_version}`;
+    if (!node) {
+      this.addNode(c, null, { bootstrap_state: 'Running', lifecycle_state: 'Pending:Wait', kubernetes_ready: false, kubelet_version: null });
+      c.status_reason = 'The new control plane node is not ready yet';
+    } else if (!node.kubernetes_ready) {
+      Object.assign(node, { bootstrap_state: 'Ready', lifecycle_state: 'InService', kubernetes_ready: true, kubelet_version: release });
+    } else if (node.kubelet_version !== release) {
+      this.nodes = this.nodes.filter((n) => n !== node);
+      c.status_reason = 'The control plane VM is being deleted; one from the new image takes its place';
+    } else {
+      Object.assign(c, { status: 'ACTIVE', status_reason: null });
+      this.event(c.id, 'ClusterUpgraded', `The control plane runs Kubernetes ${c.platform_version}`);
+    }
   }
 
   private remove(c: ClusterRow) {

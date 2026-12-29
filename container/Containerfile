@@ -5,7 +5,7 @@
 # on the platform of the builder: its output (the SPA and the bundled BFF) is plain
 # JavaScript, so an image for another platform (PLATFORM=linux/amd64 on arm64) needs
 # no emulation (the runtime stage runs nothing)
-FROM --platform=$BUILDPLATFORM docker.io/library/node:22-bookworm AS build
+FROM --platform=$BUILDPLATFORM docker.io/library/node:26-bookworm AS build
 WORKDIR /src
 COPY package.json package-lock.json ./
 COPY packages/shared/package.json packages/shared/
@@ -20,7 +20,7 @@ ARG APP_VERSION=0.0.0
 RUN npm -w @k8s-ui/ui run build && npm -w @k8s-ui/bff run build
 
 # ---- runtime
-FROM registry.access.redhat.com/ubi9/nodejs-22-minimal:latest
+FROM registry.access.redhat.com/ubi9/nodejs-26-minimal:latest
 ARG APP_VERSION=0.0.0
 # commit (-dirty with uncommitted changes) and UTC build date, shown in Service info
 ARG APP_COMMIT=unknown

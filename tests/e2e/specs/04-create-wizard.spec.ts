@@ -60,7 +60,8 @@ test.describe('Create cluster', () => {
     await next(page).click();
     await expect(page.locator('#wiz-replicas-1')).toBeChecked();
     await expect(page.locator('#wiz-replicas-3')).toBeDisabled();
-    await expect(wizard(page)).toContainText('No fault tolerance');
+    await expect(wizard(page)).toContainText('1: thin cluster');
+    await expect(wizard(page)).toContainText('all data is on one disk. Up to 10 workers.');
     await page.locator('#wiz-ssh').fill(KEY);
     await shot(page, S, '03-control-plane');
 
@@ -71,9 +72,13 @@ test.describe('Create cluster', () => {
     await next(page).click();
     await expect(wizard(page)).toContainText('2 (min 1, max 5)');
     await shot(page, S, '05-review');
-    await page.getByTestId('wiz-view-json').click();
-    await expect(page.getByTestId('wiz-review-json')).toContainText('"node_group"');
-    await shot(page, S, '06-review-json');
+    await page.getByTestId('wiz-view-yaml').click();
+    const yaml = page.getByTestId('wiz-review-yaml');
+    await expect(yaml).toContainText('kubernetes_version: "1.37"');
+    await expect(yaml).toContainText(`- ${KEY}`);
+    await expect(yaml).toContainText('node_group:\n  name: workers', { useInnerText: true });
+    await expect(wizard(page)).toContainText('not a Kubernetes manifest');
+    await shot(page, S, '06-review-yaml');
 
     await create(page).click();
     await expect(page.getByTestId('page-title')).toHaveText('web');

@@ -7,6 +7,7 @@ import {
   checkScaling,
   checkTaints,
   checkUuid,
+  type Info,
   type KubernetesVersion,
   type NodeGroup,
   type NodeGroupCreate,
@@ -62,11 +63,32 @@ export function groupForm(g?: NodeGroup): GroupForm {
 
 const sizes = (f: GroupForm): Sizes => ({ min_size: Number(f.min), desired_size: Number(f.desired), max_size: Number(f.max) });
 
+/** How many workers a thin cluster, one with a single control plane node, can have, and how many of them a node group. */
+export interface Room {
+  limit: number;
+  left: number;
+}
+
+/** null: there is no limit, or it is not known yet; the service checks it anyway. */
+export function roomOf(info: Info | undefined, replicas: number, others: NodeGroup[] = []): Room | null {
+  if (replicas !== 1 || !info) return null;
+  const limit = info.thin_cluster_max_nodes;
+  const taken = others.filter((g) => g.status !== 'DELETING').reduce((sum, g) => sum + g.scaling.max_size, 0);
+  return { limit, left: Math.max(limit - taken, 0) };
+}
+
+/** A new group that fits into what is left of the limit, if there is one. */
+export function newGroup(left = Infinity): GroupForm {
+  const f = groupForm();
+  const fit = (n: string) => String(Math.max(Math.min(Number(n), left), 1));
+  return { ...f, desired: fit(f.desired), max: fit(f.max) };
+}
+
 /** Whether the service sets the desired size already: nobody else can then. */
 export const follows = (f: GroupForm, g?: NodeGroup) => !!g?.autoscaling && f.autoscaling;
 
 /** The texts of what is wrong, by the field; empty when the group can be sent. */
-export function groupErrors(f: GroupForm, t: T, taken: string[] = [], g?: NodeGroup) {
+export function groupErrors(f: GroupForm, t: T, { taken = [], room, group: g }: { taken?: string[]; room?: Room | null; group?: NodeGroup } = {}) {
   const text = (p: Problem | undefined) => p && problemText(p, t);
   const errors: Partial<Record<keyof GroupForm, string>> = {};
   errors.name = text(checkName(f.name)) ?? (taken.includes(f.name) ? t('group.nameTaken') : undefined);
@@ -76,6 +98,8 @@ export function groupErrors(f: GroupForm, t: T, taken: string[] = [], g?: NodeGr
   // the service moves it between the new limits
   const scaling = checkScaling(follows(f, g) ? { ...s, desired_size: s.max_size } : s);
   if (scaling && !errors.min && !errors.desired && !errors.max) errors[scaling.field === 'max_size' ? 'max' : 'desired'] = text(scaling.problem);
+  // the limit may have been higher when the group was made
+  if (room && Number(f.max) > Math.max(room.left, g?.scaling.max_size ?? 0)) errors.max ??= t('group.noRoom', { left: room.left, limit: room.limit });
   errors.labels = text(checkLabels(f.labels).problem);
   errors.taints = text(checkTaints(f.taints).problem);
   if (f.ovirtCluster) errors.ovirtCluster = text(checkUuid(f.ovirtCluster));
@@ -126,6 +150,7 @@ export function GroupFields({
   onChange,
   errors,
   cluster,
+  room,
   existing,
 }: {
   form: GroupForm;
@@ -133,6 +158,7 @@ export function GroupFields({
   errors: ReturnType<typeof groupErrors>;
   /** what its nodes can have: the operating system of the cluster, and the images of its version */
   cluster: { os: string; images: KubernetesVersion['images'] };
+  room: Room | null;
   existing?: NodeGroup;
 }) {
   const { t } = useT();
@@ -163,7 +189,7 @@ export function GroupFields({
       </FormGroup>
       {number('min')}
       {number('desired', f.autoscaling ? t(follows(f, existing) ? 'group.desiredFollows' : 'group.desiredStart') : undefined)}
-      {number('max')}
+      {number('max', room ? t('group.room', { left: room.left, limit: room.limit }) : undefined)}
       {number('cpu')}
       {number('memory')}
       {number('disk', t('group.diskHelp'))}

@@ -84,6 +84,41 @@ describe('mock of ovirt-k8s-service', () => {
     expect(await violations()).toEqual([]);
   });
 
+  it('has room for so many workers with one control plane node', async () => {
+    const of = `/clusters/${IDS.cluster(1)}/node-groups`;
+    const size = (max_size: number) => ({ min_size: 0, desired_size: 0, max_size });
+    const [general] = (await call('GET', of)).json() as NodeGroup[];
+    expect((await call('POST', of, { ...GROUP, name: 'x', scaling: size(2) })).json().errors[0]).toMatchObject({ field: 'scaling.max_size' });
+    expect((await call('PATCH', `/node-groups/${general.id}`, { scaling: { max_size: 8 } })).statusCode).toBe(422);
+    expect((await call('PATCH', `/node-groups/${general.id}`, { scaling: { max_size: 7 } })).statusCode).toBe(200);
+    expect((await call('POST', of, { ...GROUP, name: 'x', scaling: size(1) })).statusCode).toBe(422);
+    expect(await violations()).toEqual([]);
+  });
+
+  it('replaces the control plane, one version at a time', async () => {
+    const staging = `/clusters/${IDS.cluster(2)}`;
+    expect((await call('GET', staging)).json()).toMatchObject({ kubernetes_version: '1.35', platform_version: '1.35.11', upgrade_available: true });
+    const upgrade = (body: object, of = staging) => call('POST', `${of}/upgrade`, body);
+    for (const version of ['1.34', '1.37']) expect((await upgrade({ kubernetes_version: version })).json().errors[0].field).toBe('kubernetes_version');
+    for (const n of [3, 4, 5, 6]) expect((await upgrade({}, `/clusters/${IDS.cluster(n)}`)).statusCode).toBe(409);
+    expect((await upgrade({}, `/clusters/${IDS.cluster(1)}`)).json()).toMatchObject({ status: 'ACTIVE' });
+    expect((await upgrade({ kubernetes_version: '1.36' })).json()).toMatchObject({ status: 'UPDATING', platform_version: '1.36.8', upgrade_available: false });
+    // the image is broken
+    expect((await upgrade({})).statusCode).toBe(409);
+    expect((await call('PUT', '/kubernetes-versions/1.36/images/rocky-9', { patch: '1.36.7', template_id: IDS.template(7) })).statusCode).toBe(200);
+    expect((await call('GET', staging)).json()).toMatchObject({ upgrade_available: true });
+    expect((await upgrade({ kubernetes_version: '1.37' })).statusCode).toBe(409);
+    expect((await upgrade({})).json()).toMatchObject({ status: 'UPDATING', platform_version: '1.36.7' });
+    const [workers] = (await call('GET', `${staging}/node-groups`)).json() as NodeGroup[];
+    expect((await call('POST', `/node-groups/${workers.id}/upgrade`)).statusCode).toBe(409);
+    await tick(4);
+    expect((await call('GET', staging)).json()).toMatchObject({ status: 'ACTIVE', status_reason: null });
+    const nodes = (await call('GET', `${staging}/nodes`)).json() as { role: string; kubelet_version: string }[];
+    expect(nodes.filter((n) => n.role === 'control-plane').map((n) => n.kubelet_version)).toEqual(['v1.36.7']);
+    expect((await call('GET', `/node-groups/${workers.id}`)).json()).toMatchObject({ kubernetes_version: '1.35', upgrade_available: true });
+    expect(await violations()).toEqual([]);
+  });
+
   it('sets the size of a node group with autoscaling itself', async () => {
     const [workers] = (await call('GET', `/clusters/${IDS.cluster(2)}/node-groups`)).json() as NodeGroup[];
     const patch = async (body: object) => (await call('PATCH', `/node-groups/${workers.id}`, body)).json();
@@ -124,6 +159,7 @@ describe('mock of ovirt-k8s-service', () => {
     const image = (n: number, patch = '1.38.0') => ({ patch, template_id: IDS.template(n) });
     expect((await call('DELETE', '/kubernetes-versions/1.35')).statusCode).toBe(409);
     expect((await call('POST', '/kubernetes-versions', { version: '1.38', os: 'rocky-9', ...image(6) })).json().errors[0].field).toBe('template_id');
+    expect((await call('POST', '/kubernetes-versions', { version: '1.39', os: 'rocky-9', ...image(4, '1.39.0') })).json().errors[0].field).toBe('version');
     expect((await call('POST', '/kubernetes-versions', { version: '1.38', os: 'rocky-9', ...image(4) })).statusCode).toBe(201);
     expect((await call('DELETE', '/kubernetes-versions/1.38')).statusCode).toBe(204);
   });

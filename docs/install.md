@@ -66,6 +66,16 @@ WebAdmin -> https://<engine>/ovirt-k8s-service-ui/ -> Apache -> 127.0.0.1:8095 c
   its Apache (`ca.pem` and `apache-ca.pem` in `/etc/pki/ovirt-engine`).
 - `/etc/ovirt-k8s-service-ui/ui.env`: overrides of those values.
 
+With ovirt-k8s-service on a VM of its own the UI stays on the engine host. Set the address of the
+service, the one behind the Apache of that VM, in `ui.env`:
+
+```sh
+OVKS_URL=https://ovks.example.com/ovirt-k8s-service-api
+```
+
+The certificate of the VM must be of an authority in `ca.pem`: let the engine sign it, see the README
+of ovirt-k8s-service.
+
 ## Authentication
 
 The UI uses the SSO token of the WebAdmin session (handed over by the UI

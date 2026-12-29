@@ -4,7 +4,7 @@ import { Alert, Button, Checkbox, FormGroup, FormSelect, FormSelectOption, PageS
 import { useState } from 'react';
 import { checkOs, checkPatch, checkUuid, checkVersion, type KubernetesVersion, type KubernetesVersionUpdate, type NodeImage } from '@k8s-ui/shared';
 import { useApi } from '../app/auth';
-import { keys, useApiMutation, useClusters, useEngine, useVersions } from '../app/data';
+import { keys, useApiMutation, useClusters, useEngine, useInfo, useVersions } from '../app/data';
 import { problemText } from '../app/format';
 import { Mono, Tag } from '../components/Bits';
 import { ConfirmRemove, FormModal } from '../components/Dialogs';
@@ -110,6 +110,9 @@ function VersionDialog({ image, versions, onClose }: { image?: Image; versions: 
   // a new image may be of a version that is there
   const version = versions.find((v) => v.version === f.version);
   const wrongVersion = checkVersion(f.version);
+  // of a version that is there already the service takes images
+  const supported = useInfo().data?.kubernetes_versions;
+  const unsupported = !wrongVersion && !version && !!supported && !supported.includes(f.version);
   const wrongPatch = wrongVersion ? undefined : checkPatch(f.version, f.patch);
   const wrongOs = checkOs(f.os);
   const isTaken = !image && !!version?.images.some((i) => i.os === f.os);
@@ -138,14 +141,14 @@ function VersionDialog({ image, versions, onClose }: { image?: Image; versions: 
       isOpen
       onClose={onClose}
       onSubmit={() => save.mutateAsync(undefined)}
-      canSubmit={!wrongVersion && !wrongOs && !wrongPatch && !isTaken && !!f.template && !wrongTemplate && (newImage || Object.keys(settings).length > 0)}
+      canSubmit={!wrongVersion && !unsupported && !wrongOs && !wrongPatch && !isTaken && !!f.template && !wrongTemplate && (newImage || Object.keys(settings).length > 0)}
     >
       <TextField
         id="version-version"
         label={t('common.version')}
         value={f.version}
         onChange={(v) => set({ version: v.trim() })}
-        error={wrongVersion && problemText(wrongVersion, t)}
+        error={wrongVersion ? problemText(wrongVersion, t) : unsupported ? t('version.unsupported', { versions: supported.join(', ') }) : undefined}
         placeholder="1.37"
         isRequired
         isDisabled={!!image}

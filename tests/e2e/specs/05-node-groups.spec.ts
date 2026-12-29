@@ -25,6 +25,11 @@ test.describe('Node groups', () => {
     await d.locator('#group-name').fill('gpu');
     await expect(d.locator('#group-os option')).toHaveText(['the one of the cluster (rocky-9)', 'debian-13 (Kubernetes 1.37.4)']);
     await d.locator('#group-os').selectOption('debian-13');
+    await expect(d).toContainText('Left for this group: 1 of the 10 workers of a thin cluster');
+    await expect(d.locator('#group-max')).toHaveValue('1');
+    await d.locator('#group-max').fill('2');
+    await expect(d.getByTestId('error-group-max')).toHaveText('A thin cluster can have 10 workers; left for this group: 1');
+    await d.locator('#group-max').fill('1');
     await d.locator('#group-desired').fill('9');
     await expect(d.getByTestId('error-group-desired')).toHaveText('More than the maximum');
     await d.getByTestId('group-labels-add').click();
@@ -47,7 +52,7 @@ test.describe('Node groups', () => {
     await d.getByTestId('dialog-ok').click();
     await expect(page.getByTestId('list-node-groups').getByRole('row').filter({ hasText: 'gpu' })).toContainText('Creating');
     expect((await mockState(token)).groups.find((g) => g.name === 'gpu')).toMatchObject({
-      scaling: { min_size: 1, desired_size: 1, max_size: 5 },
+      scaling: { min_size: 1, desired_size: 1, max_size: 1 },
       labels: { pool: 'gpu' },
       taints: [{ key: 'gpu', value: '', effect: 'NoSchedule' }, { key: 'gpu', value: '', effect: 'NoExecute' }],
       vnic_profile_id: IDS.profile(9),
@@ -134,9 +139,9 @@ test.describe('Node groups', () => {
     await expect(general).toContainText('rocky-9, 1.37.3');
     await expect(general).toContainText('Upgrade available');
     await selectRow(page, 'node-groups', 'dedicated=db');
-    await expect(page.getByTestId('action-upgrade')).toBeDisabled();
+    await expect(page.getByTestId('list-node-groups').getByTestId('action-upgrade')).toBeDisabled();
     await selectRow(page, 'node-groups', 'pool=general');
-    await page.getByTestId('action-upgrade').click();
+    await page.getByTestId('list-node-groups').getByTestId('action-upgrade').click();
     const d = dialog(page, 'upgrade');
     await expect(d).toContainText('Kubernetes 1.37.3');
     await expect(d).toContainText('Kubernetes 1.37.4');

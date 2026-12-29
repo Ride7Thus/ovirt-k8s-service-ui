@@ -8,7 +8,7 @@ test.describe('Dashboard', () => {
     const tile = page.getByTestId('tile-clusters');
     await expect(tile).toContainText('6');
     for (const part of ['Active: 2', 'Creating: 1', 'Updating: 1', 'Failed: 1', 'Deleting: 1']) await expect(tile).toContainText(part);
-    await expect(page.getByTestId('tile-nodes-value')).toContainText('10 / 16');
+    await expect(page.getByTestId('tile-nodes-value')).toContainText('9 / 16');
     await expect(page.getByTestId('tile-versions')).toContainText('1.37.4');
     await expect(page.getByTestId('tile-versions')).not.toContainText('1.35.12');
     await expect(page.getByTestId('tile-service')).toContainText('Healthy');

@@ -77,6 +77,14 @@ export function Health({ cluster }: { cluster: Cluster }) {
           <Alert variant="info" isInline title={t('cluster.deleting')} data-testid="cluster-deleting" />
         </StackItem>
       )}
+      {cluster.status === 'UPDATING' && (
+        <StackItem>
+          <Alert variant="info" isInline title={t('cluster.updating')} data-testid="cluster-updating">
+            <p>{cluster.status_reason}</p>
+            <p>{t('cluster.updatingHelp')}</p>
+          </Alert>
+        </StackItem>
+      )}
       {cluster.health.issues.map((issue, i) => (
         <StackItem key={i}>
           <Issue issue={issue} />

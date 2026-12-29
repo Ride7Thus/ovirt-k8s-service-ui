@@ -2,7 +2,7 @@
 # Everything (npm, vite, vitest, playwright) runs inside this image; nothing
 # is installed on the host. The repository is bind-mounted at /work and
 # node_modules lives in a named volume.
-FROM docker.io/library/node:22-bookworm
+FROM docker.io/library/node:26-bookworm
 
 ARG PLAYWRIGHT_VERSION=1.65.1
 

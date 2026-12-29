@@ -15,6 +15,7 @@ export type KubernetesVersionUpdate = S['KubernetesVersionUpdate'];
 export type Cluster = S['Cluster'];
 export type ClusterCreate = S['ClusterCreate'];
 export type ClusterUpdate = S['ClusterUpdate'];
+export type ClusterUpgrade = S['ClusterUpgrade'];
 export type ClusterStatus = S['ClusterStatus'];
 export type ClusterStep = S['ClusterStep'];
 export type HealthIssue = S['HealthIssue'];

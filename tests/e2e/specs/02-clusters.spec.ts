@@ -101,6 +101,32 @@ test.describe('Clusters', () => {
     expect((await mockState(token)).clusters.find((c) => c.name === 'billing')).toMatchObject({ status: 'DELETING' });
   });
 
+  test('upgrade: a newer image or the next version', async ({ page, openApp }) => {
+    const token = await openApp('/clusters');
+    const staging = page.getByTestId('list-clusters').getByRole('row').filter({ hasText: 'staging' });
+    await expect(staging).toContainText('Upgrade available');
+    for (const other of ['prod', 'billing', 'dev']) {
+      await selectRow(page, 'clusters', other);
+      await expect(page.getByTestId('action-upgrade')).toBeDisabled();
+    }
+    await selectRow(page, 'clusters', 'staging');
+    await page.getByTestId('action-upgrade').click();
+    const d = dialog(page, 'cluster-upgrade');
+    await expect(d).toContainText('Kubernetes 1.35.11');
+    await expect(d.locator('#upgrade-version option')).toHaveText(['Kubernetes 1.35.12', 'Kubernetes 1.36.8']);
+    await d.locator('#upgrade-version').selectOption('1.36');
+    await expect(d).toContainText('The Kubernetes API will not answer for some minutes');
+    await shot(page, S, '12-upgrade');
+    const sent = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/upgrade'));
+    await d.getByTestId('dialog-ok').click();
+    expect((await sent).postDataJSON()).toEqual({ kubernetes_version: '1.36' });
+    await expect(staging).toContainText('Updating');
+    await tick(token, 4);
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await expect(staging).toContainText('Active');
+    await expect(staging).toContainText('1.36.8');
+  });
+
   test('a protected cluster leads to Edit', async ({ page, openApp }) => {
     await openApp('/clusters');
     await selectRow(page, 'clusters', 'prod');

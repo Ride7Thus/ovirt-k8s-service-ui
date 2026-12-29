@@ -6,7 +6,7 @@ await build({
   outfile: 'dist/server.js',
   bundle: true,
   platform: 'node',
-  target: 'node20',
+  target: 'node26',
   format: 'esm',
   sourcemap: true,
   banner: { js: "import { createRequire as __cr } from 'module'; const require = __cr(import.meta.url);" },

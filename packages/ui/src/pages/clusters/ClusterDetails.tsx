@@ -99,7 +99,7 @@ function General({ cluster: c }: { cluster: Cluster }) {
                 <Muted key="ca">—</Muted>
               ),
             ],
-            [t('cluster.controlPlane'), `${c.control_plane.replicas} × ${sizeText(c.control_plane, t)}`],
+            [t('cluster.controlPlane'), `${c.control_plane.replicas === 1 ? `${t('cluster.thin')}, ` : ''}${c.control_plane.replicas} × ${sizeText(c.control_plane, t)}`],
             [t('cluster.nodes'), <Capacity key="n" ready={c.summary.nodes_ready} desired={c.summary.nodes_desired} />],
             [t('cluster.ovirtCluster'), c.ovirt_cluster_id ? named(c.ovirt_cluster_id, engine.names.get(c.ovirt_cluster_id)) : t('cluster.ofTemplate')],
             [t('cluster.vnicProfile'), named(n.vnic_profile_id, engine.names.get(n.vnic_profile_id))],
@@ -126,6 +126,7 @@ function General({ cluster: c }: { cluster: Cluster }) {
                 [t('cluster.asgId'), idField(c.resources.autoscaling_group_id, 'asg-id')],
                 [t('cluster.lbId'), idField(c.resources.load_balancer_id, 'lb-id')],
                 [t('cluster.fipId'), idField(c.resources.floating_ip_id, 'fip-id')],
+                [t('cluster.dataDisk'), idField(c.resources.data_disk_id, 'data-disk-id')],
               ]}
             />
           </CardBody>

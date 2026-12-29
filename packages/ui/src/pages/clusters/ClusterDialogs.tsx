@@ -4,9 +4,10 @@ import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { checkTags, sshKeys, type Cluster, type ClusterUpdate } from '@k8s-ui/shared';
 import { useApi } from '../../app/auth';
-import { keys, useApiMutation, useNodes } from '../../app/data';
+import { keys, useApiMutation, useNodes, useVersions } from '../../app/data';
 import { download, formatTime, problemText } from '../../app/format';
 import { Copy } from '../../components/Bits';
+import { Fields } from '../../components/Details';
 import { FormModal } from '../../components/Dialogs';
 import { fieldError, fieldHelp, Narrow, SshKeysField } from '../../components/fields';
 import { ErrorAlert } from '../../components/States';
@@ -52,6 +53,67 @@ export function EditClusterDialog({ cluster, onClose }: { cluster: Cluster; onCl
         {checked.problem ? fieldError(problemText(checked.problem, t), 'tags') : null}
       </FormGroup>
       <SshKeysField id="edit-ssh" value={ssh} onChange={setSsh} help={t('cluster.sshKeysEdit')} />
+    </FormModal>
+  );
+}
+
+/**
+ * The images its control plane can have now: a newer one of its version, and one of the next version.
+ * In an upgrade only the first: it may be stuck with a broken image.
+ */
+export function useUpgrades(cluster: Cluster | undefined): { version: string; patch: string }[] {
+  const versions = useVersions();
+  const updating = cluster?.status === 'UPDATING';
+  if (!cluster || (!updating && cluster.status !== 'ACTIVE') || !cluster.resources.data_disk_id) return [];
+  const [major, minor] = cluster.kubernetes_version.split('.').map(Number);
+  return [cluster.kubernetes_version, `${major}.${minor + 1}`].flatMap((version, step) => {
+    const v = versions.data?.find((x) => x.version === version);
+    const patch = v?.images.find((i) => i.os === cluster.os)?.patch;
+    return patch && (step ? !updating && v!.status === 'available' : cluster.upgrade_available) ? [{ version, patch }] : [];
+  });
+}
+
+export function UpgradeClusterDialog({ cluster, onClose }: { cluster: Cluster; onClose: () => void }) {
+  const { t } = useT();
+  const api = useApi();
+  const options = useUpgrades(cluster);
+  const [chosen, setChosen] = useState('');
+  const to = options.find((o) => o.version === chosen) ?? options[0];
+  const upgrade = useApiMutation(
+    async () => (await api.ovks.POST('/v1/clusters/{cluster_id}/upgrade', { params: { path: { cluster_id: cluster.id } }, body: { kubernetes_version: to.version } })).data!,
+    { invalidate: [keys.clusters], success: (_a, c) => t('cluster.upgrading', { name: c.name }) },
+  );
+  return (
+    <FormModal
+      id="cluster-upgrade"
+      title={t('cluster.upgradeTitle', { name: cluster.name })}
+      isOpen
+      onClose={onClose}
+      onSubmit={() => upgrade.mutateAsync(undefined)}
+      submitLabel={t('group.upgrade')}
+      canSubmit={!!to}
+      variant="small"
+    >
+      <Fields
+        columns={1}
+        items={[
+          [t('cluster.os'), cluster.os],
+          [t('group.imageNow'), `Kubernetes ${cluster.platform_version}`],
+        ]}
+      />
+      <FormGroup label={t('group.imageNew')} fieldId="upgrade-version">
+        <Narrow width={240}>
+          <FormSelect id="upgrade-version" value={to?.version} onChange={(_e, v) => setChosen(v)}>
+            {options.map((o) => (
+              <FormSelectOption key={o.version} value={o.version} label={`Kubernetes ${o.patch}`} />
+            ))}
+          </FormSelect>
+        </Narrow>
+        {fieldHelp(t('cluster.upgradeSteps'))}
+      </FormGroup>
+      <Alert variant="warning" isInline title={t('cluster.upgradeWarning')}>
+        {t('cluster.upgradeHelp')}
+      </Alert>
     </FormModal>
   );
 }

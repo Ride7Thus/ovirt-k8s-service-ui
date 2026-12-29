@@ -101,6 +101,7 @@ paths:
     post:
       tags: [kubernetes versions]
       summary: Add a version
+      description: 422 for a version the service does not support, see `kubernetes_versions` of `/v1/info`.
       operationId: createKubernetesVersion
       requestBody:
         required: true
@@ -328,6 +329,39 @@ paths:
       responses:
         '202':
           description: Accepted; the cluster is `DELETING` until it is gone
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Cluster'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/OtherError'}
+
+  /v1/clusters/{cluster_id}/upgrade:
+    parameters:
+      - {$ref: '#/components/parameters/ClusterId'}
+    post:
+      tags: [clusters]
+      summary: Upgrade the control plane of a cluster
+      description: >-
+        The control plane VM is replaced by one from the image the catalog has now for its operating
+        system. Its data moves to the new VM. The Kubernetes API does not answer for some minutes
+        meanwhile; the pods on the workers go on. Without `kubernetes_version` the cluster keeps its
+        version and gets a newer image of it, see `upgrade_available`; the next version may be given,
+        one at a time and never an older one. The node groups stay as they are: upgrade them
+        afterwards. There is no way back to the version of before. When the new VM does not come up
+        with its image, put another one of the same version into the catalog and ask again.
+      operationId: upgradeCluster
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ClusterUpgrade'}
+      responses:
+        '200':
+          description: The cluster is `UPDATING` until the new control plane works
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Cluster'}
@@ -970,7 +1004,7 @@ components:
     # ---- service
     Info:
       type: object
-      required: [version, commit, controller, dependencies, control_plane_replicas]
+      required: [version, commit, controller, dependencies, control_plane_replicas, thin_cluster_max_nodes, kubernetes_versions]
       properties:
         version: {type: string}
         commit: {type: string}
@@ -982,6 +1016,16 @@ components:
           type: array
           description: The numbers of control plane nodes this version of the service can create
           items: {$ref: '#/components/schemas/ControlPlaneReplicas'}
+        thin_cluster_max_nodes:
+          type: integer
+          format: int32
+          description: >-
+            How many workers a cluster with one control plane node can have: the `max_size` of its
+            node groups together. A larger one is refused with 422
+        kubernetes_versions:
+          type: array
+          description: The minor versions this version of the service supports. The catalog takes no others
+          items: {$ref: '#/components/schemas/MinorVersion'}
     ControllerInfo:
       type: object
       required: [healthy]
@@ -1238,6 +1282,7 @@ components:
         - kubernetes_version
         - os
         - platform_version
+        - upgrade_available
         - endpoint
         - certificate_authority_data
         - control_plane
@@ -1262,7 +1307,10 @@ components:
         platform_version:
           type: string
           nullable: true
-          description: The release the control plane runs, e.g. 1.37.5
+          description: The release the control plane runs, e.g. 1.37.5; while it is `UPDATING`, the one it gets
+        upgrade_available:
+          type: boolean
+          description: The catalog has another image for the version and the operating system of the control plane
         endpoint:
           type: string
           nullable: true
@@ -1351,14 +1399,23 @@ components:
         started_at: {type: string, format: date-time, nullable: true}
         finished_at: {type: string, format: date-time, nullable: true}
         message: {type: string, nullable: true}
+    ClusterUpgrade:
+      type: object
+      additionalProperties: false
+      properties:
+        kubernetes_version: {$ref: '#/components/schemas/MinorVersion'}
     ClusterResources:
       type: object
       description: The objects of the cluster in the other services; null until they are created
-      required: [autoscaling_group_id, load_balancer_id, floating_ip_id]
+      required: [autoscaling_group_id, load_balancer_id, floating_ip_id, data_disk_id]
       properties:
         autoscaling_group_id: {type: string, nullable: true}
         load_balancer_id: {type: string, nullable: true}
         floating_ip_id: {type: string, nullable: true}
+        data_disk_id:
+          type: string
+          nullable: true
+          description: The disk of the engine with all data of the cluster (etcd); it outlives the control plane VM
     KubeconfigRequest:
       type: object
       additionalProperties: false
@@ -1636,6 +1693,17 @@ components:
           type: array
           description: What replaces `hosts` once kubeadm is done; empty when they stay
           items: {$ref: '#/components/schemas/HostsEntry'}
+        data_disk: {$ref: '#/components/schemas/DataDisk'}
+    DataDisk:
+      type: object
+      description: A disk of the VM to mount before kubeadm runs. The data on it is of the cluster, not of the VM.
+      required: [id, path, may_be_empty]
+      properties:
+        id: {type: string, format: uuid, description: The serial number of the disk}
+        path: {type: string, description: Where it is mounted, example: /var/lib/etcd}
+        may_be_empty:
+          type: boolean
+          description: Whether it is a new cluster. If not, a disk without data must not be used.
     BootstrapFile:
       type: object
       required: [path, mode, content]

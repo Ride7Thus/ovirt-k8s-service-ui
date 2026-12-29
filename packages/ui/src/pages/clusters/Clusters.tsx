@@ -4,12 +4,12 @@ import { Navigate, Route, Routes, useNavigate, useParams } from 'react-router-do
 import type { Cluster } from '@k8s-ui/shared';
 import { useClusters, useInfo, useVersions } from '../../app/data';
 import { formatTime, isApiUp } from '../../app/format';
-import { Capacity, ClusterState, Copy, Muted, NameLink } from '../../components/Bits';
+import { Capacity, ClusterState, Copy, Muted, NameLink, Tag } from '../../components/Bits';
 import { PageHeader } from '../../components/PageHeader';
 import { ResourceList, type Column } from '../../components/ResourceList';
 import { useT } from '../../i18n';
 import { ClusterDetails } from './ClusterDetails';
-import { EditClusterDialog, KubeconfigDialog, RemoveClusterDialog } from './ClusterDialogs';
+import { EditClusterDialog, KubeconfigDialog, RemoveClusterDialog, UpgradeClusterDialog, useUpgrades } from './ClusterDialogs';
 import { CreateClusterWizard } from './CreateClusterWizard';
 
 export function ClustersSection() {
@@ -38,19 +38,21 @@ export function useCreationBlock(): { text: ReactNode; to: string; link: string 
   return null;
 }
 
-export type ClusterDialogKind = 'edit' | 'kubeconfig' | 'remove';
+export type ClusterDialogKind = 'edit' | 'kubeconfig' | 'upgrade' | 'remove';
 
 /** The dialogs of a cluster, for the list and for its page. */
 export function ClusterDialogs({ kind, cluster, open }: { kind: ClusterDialogKind; cluster: Cluster; open: (kind: ClusterDialogKind | null) => void }) {
   const close = () => open(null);
   if (kind === 'edit') return <EditClusterDialog cluster={cluster} onClose={close} />;
   if (kind === 'kubeconfig') return <KubeconfigDialog cluster={cluster} onClose={close} />;
+  if (kind === 'upgrade') return <UpgradeClusterDialog cluster={cluster} onClose={close} />;
   return <RemoveClusterDialog cluster={cluster} onClose={close} onEdit={() => open('edit')} />;
 }
 
 export function ClusterButtons({ cluster, open }: { cluster: Cluster | undefined; open: (kind: ClusterDialogKind) => void }) {
   const { t } = useT();
   const gone = !cluster || cluster.status === 'DELETING';
+  const upgrades = useUpgrades(cluster);
   const noApi = !!cluster && !gone && !isApiUp(cluster);
   return (
     <>
@@ -62,6 +64,9 @@ export function ClusterButtons({ cluster, open }: { cluster: Cluster | undefined
           {t('kubeconfig.action')}
         </Button>
       </span>
+      <Button variant="secondary" isDisabled={upgrades.length === 0} onClick={() => open('upgrade')} data-testid="action-upgrade">
+        {t('group.upgrade')}
+      </Button>
       <Button variant="secondary" isDisabled={gone} onClick={() => open('remove')} data-testid="action-remove">
         {t('common.remove')}
       </Button>
@@ -89,7 +94,21 @@ export function Clusters() {
       nowrap: true,
     },
     { key: 'status', title: t('common.status'), render: (c) => <ClusterState cluster={c} />, sort: (c) => c.status, nowrap: true },
-    { key: 'version', title: t('cluster.version'), render: (c) => c.platform_version ?? c.kubernetes_version, sort: (c) => c.platform_version ?? c.kubernetes_version },
+    {
+      key: 'version',
+      title: t('cluster.version'),
+      render: (c) => (
+        <>
+          {c.platform_version ?? c.kubernetes_version}
+          {c.upgrade_available && (
+            <div>
+              <Tag color="blue">{t('group.upgradeAvailable')}</Tag>
+            </div>
+          )}
+        </>
+      ),
+      sort: (c) => c.platform_version ?? c.kubernetes_version,
+    },
     { key: 'endpoint', title: t('cluster.endpoint'), render: (c) => (c.endpoint ? <Copy text={c.endpoint} /> : <Muted>—</Muted>), sort: (c) => c.endpoint, nowrap: true },
     { key: 'plane', title: t('cluster.controlPlane'), render: (c) => c.control_plane.replicas, sort: (c) => c.control_plane.replicas },
     {

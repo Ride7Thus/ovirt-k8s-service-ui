@@ -1,6 +1,7 @@
 // "Create cluster": the cluster and, unless it is turned off, its first node group.
 import { Alert, Checkbox, CodeBlock, CodeBlockCode, ExpandableSection, Form, FormGroup, FormSelect, FormSelectOption, Modal, ModalVariant, Radio, ToggleGroup, ToggleGroupItem, Wizard, WizardHeader, WizardStep } from '@patternfly/react-core';
 import { useState, type ReactNode } from 'react';
+import { stringify } from 'yaml';
 import {
   ApiError,
   checkCidr,
@@ -28,7 +29,7 @@ import { fieldError, fieldHelp, fieldWarning, ItemSelect, Narrow, NumberField, S
 import { ErrorAlert } from '../../components/States';
 import { TagsEditor, type TagRow } from '../../components/TagsEditor';
 import { useT } from '../../i18n';
-import { groupBody, groupErrors, GroupFields, groupForm, isValid } from '../nodes/groupForm';
+import { groupBody, groupErrors, GroupFields, groupForm, isValid, roomOf } from '../nodes/groupForm';
 import type { GroupDraft } from '../nodes/NodeGroups';
 
 const REPLICAS = [1, 3, 5] as const;
@@ -125,7 +126,7 @@ export function CreateClusterWizard({ onClose, onCreated }: { onClose: () => voi
   const [withGroup, setWithGroup] = useState(true);
   const [showAll, setShowAll] = useState(false);
   const [advanced, setAdvanced] = useState(false);
-  const [review, setReview] = useState<'table' | 'json'>('table');
+  const [review, setReview] = useState<'table' | 'yaml'>('table');
   const [error, setError] = useState<unknown>(null);
   const [refused, setRefused] = useState<FieldErrors>({});
   // PF keeps the current step to itself: with another key the wizard opens at the step of the error
@@ -175,7 +176,8 @@ export function CreateClusterWizard({ onClose, onCreated }: { onClose: () => voi
     disk: atLeast(f.disk, 1),
     ssh: text(ssh.problem),
   };
-  const groupWrong = groupErrors(group, t);
+  const room = roomOf(info.data, f.replicas);
+  const groupWrong = groupErrors(group, t, { room });
   const stepOk = (step: number) => (step === 3 ? !withGroup || isValid(groupWrong) : !(Object.keys(wrong) as (keyof ClusterForm)[]).some((k) => PLACE[k][0] === step && wrong[k]));
   /** an empty required field is not a mistake yet */
   const shown = (k: keyof ClusterForm) => refused[k] ?? (f[k] === '' ? undefined : wrong[k]);
@@ -400,8 +402,8 @@ export function CreateClusterWizard({ onClose, onCreated }: { onClose: () => voi
             key={n}
             id={`wiz-replicas-${n}`}
             name="wiz-replicas"
-            label={n}
-            description={!supported.includes(n) ? t('wizard.replicasLater') : t(n === 1 ? 'wizard.replicasOne' : 'wizard.replicasMany', { n: (n - 1) / 2 })}
+            label={t(n === 1 ? 'wizard.thin' : 'wizard.available', { n })}
+            description={!supported.includes(n) ? t('wizard.replicasLater') : n === 1 ? t('wizard.thinHelp', { n: info.data?.thin_cluster_max_nodes ?? '…' }) : t('wizard.replicasMany', { n: (n - 1) / 2 })}
             isDisabled={!supported.includes(n)}
             isChecked={f.replicas === n}
             onChange={() => set({ replicas: n })}
@@ -421,7 +423,7 @@ export function CreateClusterWizard({ onClose, onCreated }: { onClose: () => voi
       <FormGroup fieldId="wiz-group">
         <Checkbox id="wiz-group" label={t('wizard.withGroup')} description={t('wizard.withGroupHelp')} isChecked={withGroup} onChange={(_e, v) => setWithGroup(v)} />
       </FormGroup>
-      {withGroup && <GroupFields form={group} onChange={setGroup} errors={groupWrong} cluster={{ os, images: chosen?.images ?? [] }} />}
+      {withGroup && <GroupFields form={group} onChange={setGroup} errors={groupWrong} cluster={{ os, images: chosen?.images ?? [] }} room={room} />}
     </>
   );
 
@@ -439,13 +441,17 @@ export function CreateClusterWizard({ onClose, onCreated }: { onClose: () => voi
           <Alert variant="info" isInline isPlain title={t('wizard.reviewBody')} />
           <ToggleGroup isCompact aria-label={t('wizard.review')}>
             <ToggleGroupItem text={t('wizard.table')} isSelected={review === 'table'} onChange={() => setReview('table')} data-testid="wiz-view-table" />
-            <ToggleGroupItem text="JSON" isSelected={review === 'json'} onChange={() => setReview('json')} data-testid="wiz-view-json" />
+            <ToggleGroupItem text="YAML" isSelected={review === 'yaml'} onChange={() => setReview('yaml')} data-testid="wiz-view-yaml" />
           </ToggleGroup>
         </div>
-        {review === 'json' ? (
-          <CodeBlock>
-            <CodeBlockCode data-testid="wiz-review-json">{JSON.stringify(g ? { cluster: c, node_group: g } : { cluster: c }, null, 2)}</CodeBlockCode>
-          </CodeBlock>
+        {review === 'yaml' ? (
+          <>
+            {fieldHelp(t('wizard.yamlHelp'))}
+            <CodeBlock>
+              {/* compat: a label "yes" is quoted, as kubectl would need it; an SSH key stays on its line */}
+              <CodeBlockCode data-testid="wiz-review-yaml">{stringify(g ? { cluster: c, node_group: g } : { cluster: c }, { compat: 'yaml-1.1', lineWidth: 0 })}</CodeBlockCode>
+            </CodeBlock>
+          </>
         ) : (
           <Fields
             items={[
@@ -461,7 +467,7 @@ export function CreateClusterWizard({ onClose, onCreated }: { onClose: () => voi
               [t('cluster.externalNetwork'), named(f.external, provider.networks.get(f.external)?.name)],
               [t('cluster.podCidr'), c.network.pod_cidr],
               [t('cluster.serviceCidr'), c.network.service_cidr],
-              [t('cluster.controlPlane'), `${f.replicas} × ${sizeText({ cpu: Number(f.cpu), memory_gb: Number(f.memory), disk_size_gb: Number(f.disk) }, t)}`],
+              [t('cluster.controlPlane'), `${f.replicas === 1 ? `${t('cluster.thin')}, ` : ''}${f.replicas} × ${sizeText({ cpu: Number(f.cpu), memory_gb: Number(f.memory), disk_size_gb: Number(f.disk) }, t)}`],
               [t('cluster.sshKeys'), ssh.keys.length || t('cluster.noSshKeys')],
               [t('wizard.group'), g ? g.name : t('common.no')],
               ...(g
