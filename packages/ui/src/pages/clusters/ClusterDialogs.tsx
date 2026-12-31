@@ -182,6 +182,7 @@ export function RemoveClusterDialog({ cluster, onClose, onEdit }: { cluster: Clu
             <ListItem>{t('cluster.removeVms', { n: nodes.data?.length ?? '…' })}</ListItem>
             <ListItem>{t('cluster.removeBalancer')}</ListItem>
             <ListItem>{t('cluster.removeAddress', { address: cluster.endpoint ? new URL(cluster.endpoint).hostname : '—' })}</ListItem>
+            <ListItem>{t('cluster.removeBackups')}</ListItem>
           </List>
           <Alert variant="danger" isInline isPlain title={t('cluster.removeData')} style={{ marginBottom: 12 }} />
           <div style={{ marginBottom: 12 }}>

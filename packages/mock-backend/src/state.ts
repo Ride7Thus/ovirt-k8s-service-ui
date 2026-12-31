@@ -5,7 +5,7 @@
 // next step of everything that is on its way, as the controller of the
 // service would. So tests and screenshots are the same every time; `make dev`
 // ticks every few seconds.
-import type { Cluster, ClusterEvent, ClusterStep, EngineItem, Info, KubernetesVersion, Node, NodeGroup } from '@k8s-ui/shared';
+import type { Backup, Cluster, ClusterEvent, ClusterStep, EngineItem, Info, KubernetesVersion, Node, NodeGroup } from '@k8s-ui/shared';
 
 /** Also the clock of the pages in the tests (tests/e2e/helpers/fixtures.ts). */
 export const NOW = '2026-12-28T12:00:00Z';
@@ -61,6 +61,7 @@ export type ClusterRow = Omit<Cluster, 'summary' | 'upgrade_available'> & { temp
 type GroupRow = Omit<NodeGroup, 'nodes_ready' | 'upgrade_available'> & { template_id: string };
 export type NodeRow = Node & { cluster_id: string };
 export type EventRow = ClusterEvent & { cluster_id: string };
+export type BackupRow = Backup & { cluster_id: string; template_id: string };
 
 /** `patch` and `template_id` of a version are those of its default image. */
 export function withDefault(v: Pick<KubernetesVersion, 'version' | 'status' | 'default_os' | 'images'>): KubernetesVersion {
@@ -76,6 +77,10 @@ export class Session {
   /** how many persistent volumes a cluster has */
   readonly volumes = new Map<string, number>();
   nodes: NodeRow[] = [];
+  /** oldest first */
+  backups: BackupRow[] = [];
+  /** the backup a cluster goes back to, and the VM that has the data before */
+  readonly restoring = new Map<string, { backup: string; vm?: string }>();
   /** oldest first */
   events: EventRow[] = [];
   info: Info;
@@ -200,6 +205,7 @@ export class Session {
   /** The next step of every cluster and node group that is on its way. */
   tick() {
     for (const c of [...this.clusters.values()]) {
+      this.finishBackup(c);
       if (c.status === 'CREATING') this.advance(c);
       else if (c.status === 'DELETING') this.remove(c);
       else if (c.status === 'UPDATING') this.replace(c);
@@ -246,17 +252,22 @@ export class Session {
   private replace(c: ClusterRow) {
     const [node] = this.nodesOf(c.id, null);
     const release = `v${c.platform_version}`;
+    const restore = this.restoring.get(c.id);
     if (!node) {
       this.addNode(c, null, { bootstrap_state: 'Running', lifecycle_state: 'Pending:Wait', kubernetes_ready: false, kubelet_version: null });
       c.status_reason = 'The new control plane node is not ready yet';
     } else if (!node.kubernetes_ready) {
       Object.assign(node, { bootstrap_state: 'Ready', lifecycle_state: 'InService', kubernetes_ready: true, kubelet_version: release });
-    } else if (node.kubelet_version !== release) {
+    } else if (node.kubelet_version !== release || node.vm_id === restore?.vm) {
       this.nodes = this.nodes.filter((n) => n !== node);
       c.status_reason = 'The control plane VM is being deleted; one from the new image takes its place';
     } else {
       Object.assign(c, { status: 'ACTIVE', status_reason: null });
-      this.event(c.id, 'ClusterUpgraded', `The control plane runs Kubernetes ${c.platform_version}`);
+      if (restore) {
+        this.restoring.delete(c.id);
+        c.resources.data_disk_id = this.id();
+        this.event(c.id, 'ClusterRestored', `The cluster has the data of the backup and runs Kubernetes ${c.platform_version}`);
+      } else this.event(c.id, 'ClusterUpgraded', `The control plane runs Kubernetes ${c.platform_version}`);
     }
   }
 
@@ -265,6 +276,39 @@ export class Session {
     for (const g of this.groupsOf(c.id)) this.groups.delete(g.id);
     this.nodes = this.nodes.filter((n) => n.cluster_id !== c.id);
     this.events = this.events.filter((e) => e.cluster_id !== c.id);
+    this.backups = this.backups.filter((b) => b.cluster_id !== c.id);
+    this.restoring.delete(c.id);
+  }
+
+  /** What the service adds for a cluster: the one that is being made, if there is one. */
+  addBackup(c: ClusterRow, reason: Backup['reason'], user: string | null = null): BackupRow {
+    const pending = this.backups.find((b) => b.cluster_id === c.id && b.status === 'CREATING');
+    if (pending) return pending;
+    const row: BackupRow = {
+      id: this.id(),
+      cluster_id: c.id,
+      status: 'CREATING',
+      status_reason: null,
+      reason,
+      kubernetes_version: c.kubernetes_version,
+      platform_version: c.platform_version!,
+      template_id: c.template_id!,
+      size_bytes: null,
+      user,
+      created_at: this.now(),
+      finished_at: null,
+    };
+    this.backups.push(row);
+    return row;
+  }
+
+  /** The backup that is being made is done, one that had a problem too. */
+  private finishBackup(c: ClusterRow) {
+    const row = this.backups.find((b) => b.cluster_id === c.id && b.status === 'CREATING');
+    if (!row) return;
+    if (row.user || row.status_reason) this.events.push({ cluster_id: c.id, time: this.now(), type: 'Normal', reason: 'BackupCreated', message: 'The cluster is backed up', user: row.user, resource_id: null });
+    Object.assign(row, { status: 'AVAILABLE', status_reason: null, size_bytes: 3_276_800, finished_at: this.now() });
+    c.health.issues = c.health.issues.filter((x) => x.code !== 'BackupFailed');
   }
 
   /** One node of a group comes or goes. */

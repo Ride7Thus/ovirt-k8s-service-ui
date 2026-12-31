@@ -2,7 +2,7 @@ import { Button, Card, CardBody, CardTitle, Stack, StackItem } from '@patternfly
 import { useEffect, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import type { Cluster } from '@k8s-ui/shared';
-import { isNotFound, useCluster, useEngine, useNodeGroups, useNodes, useProvider } from '../../app/data';
+import { isNotFound, useBackups, useCluster, useEngine, useNodeGroups, useNodes, useProvider } from '../../app/data';
 import { download, formatTime, sizeText } from '../../app/format';
 import { Capacity, ClusterState, Copy, Mono, Muted, TagChips, YesNo } from '../../components/Bits';
 import { DetailsPage, Fields } from '../../components/Details';
@@ -10,6 +10,7 @@ import { useNotify } from '../../components/Notifications';
 import { useT } from '../../i18n';
 import { NodeGroupsTab } from '../nodes/NodeGroups';
 import { NodesTab } from '../nodes/Nodes';
+import { BackupsTab } from './Backups';
 import { ClusterButtons, ClusterDialogs, type ClusterDialogKind } from './Clusters';
 import { EventsTab } from './Events';
 import { Health } from './Health';
@@ -22,6 +23,7 @@ export function ClusterDetails() {
   const cluster = useCluster(id);
   const groups = useNodeGroups(id);
   const nodes = useNodes(id);
+  const backups = useBackups(id);
   const [dialog, setDialog] = useState<ClusterDialogKind | null>(null);
   const c = cluster.data;
 
@@ -53,6 +55,7 @@ export function ClusterDetails() {
                 { key: 'general', title: t('common.general'), content: <General cluster={c} /> },
                 { key: 'node-groups', title: `${t('cluster.tabGroups')} (${groups.data?.length ?? '…'})`, content: <NodeGroupsTab cluster={c} /> },
                 { key: 'nodes', title: `${t('cluster.tabNodes')} (${nodes.data?.length ?? '…'})`, content: <NodesTab cluster={c} /> },
+                { key: 'backups', title: `${t('cluster.tabBackups')} (${backups.data?.length ?? '…'})`, content: <BackupsTab cluster={c} /> },
                 { key: 'events', title: t('cluster.tabEvents'), content: <EventsTab cluster={c} /> },
               ]
             : []

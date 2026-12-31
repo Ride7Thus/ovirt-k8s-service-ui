@@ -9,10 +9,12 @@ import {
   checkScaling,
   checkTags,
   checkTaints,
+  compareVersions,
   POD_PREFIX,
   SERVICE_PREFIX,
   sshKeys,
   type ClusterCreate,
+  type ClusterRestore,
   type ClusterUpdate,
   type ClusterUpgrade,
   type KubernetesVersion,
@@ -22,7 +24,7 @@ import {
   type NodeGroupCreate,
   type NodeGroupUpdate,
 } from '@k8s-ui/shared';
-import { HttpError, invalid, STEPS, withDefault, type Session } from './state';
+import { HttpError, invalid, STEPS, withDefault, type BackupRow, type Session } from './state';
 
 export interface Call {
   params: Record<string, string>;
@@ -135,6 +137,9 @@ function checkRoom(s: Session, cluster: { id: string; control_plane: { replicas:
 }
 
 const taintsOf = (taints: NodeGroupCreate['taints']) => (taints ?? []).map((t) => ({ value: '', ...t }));
+
+const backupView = ({ cluster_id: _c, template_id: _t, ...b }: BackupRow) => b;
+const backupTime = (b: BackupRow) => `${b.created_at.slice(0, 16).replace('T', ' ')} UTC`;
 
 const HANDLERS: Record<string, Handler> = {
   getInfo: (s) => ok(s.info),
@@ -260,6 +265,7 @@ const HANDLERS: Record<string, Handler> = {
     const late = s.groupsOf(row.id).filter((g) => minor(wanted) - minor(g.kubernetes_version) > 3);
     if (late.length) throw conflict(`The nodes would be too old for this version. Upgrade these node groups first: ${late.map((g) => g.name).join(', ')}`);
     if (image.template_id !== row.template_id) {
+      if (!updating) s.addBackup(row, 'upgrade');
       Object.assign(row, { status: 'UPDATING', status_reason: null, kubernetes_version: wanted, platform_version: image.patch, template_id: image.template_id, updated_at: s.now() });
       s.event(row.id, 'ClusterUpgrade', `The upgrade of the control plane to the image of ${image.patch} was asked for`, { user: true });
     }
@@ -278,6 +284,43 @@ const HANDLERS: Record<string, Handler> = {
       s.event(row.id, 'ClusterDeleting', `The deletion of the cluster was asked for${data}`, { user: true });
     }
     return { status: 202, body: s.clusterView(row) };
+  },
+  listBackups: (s, c) => {
+    const id = clusterOf(s, c).id;
+    return ok(s.backups.filter((b) => b.cluster_id === id).map(backupView).reverse());
+  },
+  createBackup: (s, c) => {
+    const row = clusterOf(s, c);
+    if (row.status === 'DELETING') throw new HttpError(409, 'The cluster is being deleted');
+    if (row.status !== 'ACTIVE') throw new HttpError(409, 'The cluster is not active');
+    return { status: 202, body: backupView(s.addBackup(row, 'user', s.user)) };
+  },
+  deleteBackup: (s, c) => {
+    const row = clusterOf(s, c);
+    const backup = s.backups.find((b) => b.cluster_id === row.id && b.id === c.params.backup_id);
+    if (!backup) throw new HttpError(404, 'Backup not found');
+    if (s.restoring.get(row.id)?.backup === backup.id) throw new HttpError(409, 'The cluster is being restored from this backup');
+    s.backups = s.backups.filter((b) => b !== backup);
+    s.event(row.id, 'BackupDeleted', `The backup of ${backupTime(backup)} is deleted`, { user: true });
+    return { status: 204 };
+  },
+  restoreCluster: (s, c) => {
+    const row = clusterOf(s, c);
+    const conflict = (detail: string) => new HttpError(409, detail);
+    if (row.status === 'DELETING') throw conflict('The cluster is being deleted');
+    if (row.status !== 'ACTIVE' && row.status !== 'UPDATING') throw conflict('The cluster is not active');
+    const { backup_id } = c.body as ClusterRestore;
+    const from = s.backups.find((b) => b.cluster_id === row.id && b.id === backup_id && b.status === 'AVAILABLE');
+    if (!from) throw invalid('backup_id', 'is not a finished backup of this cluster');
+    if (!s.versions.has(from.kubernetes_version)) throw conflict(`The version of the backup, ${from.kubernetes_version}, is not in the catalog any more`);
+    const newer = s.groupsOf(row.id).filter((g) => compareVersions(from.kubernetes_version, g.kubernetes_version) > 0);
+    if (newer.length) throw conflict(`These node groups are newer than the backup, delete them first: ${newer.map((g) => g.name).join(', ')}`);
+    if (row.status === 'ACTIVE') s.addBackup(row, 'restore');
+    s.restoring.set(row.id, { backup: from.id, vm: s.nodesOf(row.id, null)[0]?.vm_id });
+    row.resources.data_disk_id = null;
+    Object.assign(row, { status: 'UPDATING', status_reason: null, kubernetes_version: from.kubernetes_version, platform_version: from.platform_version, template_id: from.template_id, updated_at: s.now() });
+    s.event(row.id, 'ClusterRestore', `The cluster goes back to its backup of ${backupTime(from)}`, { user: true, warning: true });
+    return ok(s.clusterView(row));
   },
   createKubeconfig: (s, c) => {
     const row = clusterOf(s, c);

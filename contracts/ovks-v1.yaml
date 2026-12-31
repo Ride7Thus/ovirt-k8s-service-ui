@@ -400,6 +400,100 @@ paths:
         '422': {$ref: '#/components/responses/Invalid'}
         default: {$ref: '#/components/responses/OtherError'}
 
+  /v1/clusters/{cluster_id}/backups:
+    parameters:
+      - {$ref: '#/components/parameters/ClusterId'}
+    get:
+      tags: [backups]
+      summary: The backups of a cluster, the newest first
+      description: >-
+        A backup has all objects of the Kubernetes API (etcd), not the data on persistent volumes. The
+        service makes them by itself at the interval of its configuration, and before an upgrade or a restore.
+      operationId: listBackups
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Backup'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/OtherError'}
+    post:
+      tags: [backups]
+      summary: Back up a cluster now
+      description: While one is being made, that one is returned.
+      operationId: createBackup
+      responses:
+        '202':
+          description: The backup is `CREATING`
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Backup'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/OtherError'}
+
+  /v1/clusters/{cluster_id}/backups/{backup_id}:
+    parameters:
+      - {$ref: '#/components/parameters/ClusterId'}
+      - name: backup_id
+        in: path
+        required: true
+        x-go-name: BackupID
+        schema: {type: string, format: uuid}
+    delete:
+      tags: [backups]
+      summary: Delete a backup
+      operationId: deleteBackup
+      responses:
+        '204':
+          description: Deleted
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/OtherError'}
+
+  /v1/clusters/{cluster_id}/restore:
+    parameters:
+      - {$ref: '#/components/parameters/ClusterId'}
+    post:
+      tags: [backups]
+      summary: Go back to a backup
+      description: >-
+        The control plane VM is replaced by one with the data of the backup, on a new disk, and with the
+        version of Kubernetes of then. Everything that was changed in the cluster since is lost; the data
+        on persistent volumes is not touched. It also ends an upgrade that does not come to an end. The
+        Kubernetes API does not answer for some minutes meanwhile. 409 when a node group is newer than
+        the backup.
+      operationId: restoreCluster
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ClusterRestore'}
+      responses:
+        '200':
+          description: The cluster is `UPDATING` until the control plane works with the data
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Cluster'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/OtherError'}
+
   /v1/clusters/{cluster_id}/nodes:
     parameters:
       - {$ref: '#/components/parameters/ClusterId'}
@@ -616,6 +710,32 @@ paths:
           description: Not the turn of this node yet
           headers:
             Retry-After: {$ref: '#/components/headers/RetryAfter'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+        '502': {$ref: '#/components/responses/BadGateway'}
+        default: {$ref: '#/components/responses/OtherError'}
+
+  /node/v1/snapshot:
+    post:
+      tags: [nodes]
+      summary: The data for the disk of a control plane node, as `etcdutl snapshot restore` takes it
+      description: For the node that got a `data_disk` with a `snapshot`, and only until it is ready.
+      operationId: getSnapshot
+      security:
+        - instanceToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/BootstrapRequest'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/octet-stream:
+              schema: {type: string, format: binary}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '422': {$ref: '#/components/responses/Invalid'}
@@ -1363,6 +1483,7 @@ components:
         - AutoscalingUnavailable
         - LoadBalancerError
         - CertificateExpiring
+        - BackupFailed
     ClusterSummary:
       type: object
       description: The nodes are those of the control plane and the workers
@@ -1416,6 +1537,36 @@ components:
           type: string
           nullable: true
           description: The disk of the engine with all data of the cluster (etcd); it outlives the control plane VM
+    Backup:
+      type: object
+      required: [id, status, status_reason, reason, kubernetes_version, platform_version, size_bytes, user, created_at, finished_at]
+      properties:
+        id: {type: string, format: uuid}
+        status:
+          type: string
+          x-go-type-name: BackupStatus
+          enum: [CREATING, AVAILABLE]
+        status_reason:
+          type: string
+          nullable: true
+          description: Why it could not be made the last time; it is tried again
+        reason:
+          type: string
+          x-go-type-name: BackupReason
+          description: What it was made for
+          enum: [schedule, user, upgrade, restore]
+        kubernetes_version: {$ref: '#/components/schemas/MinorVersion'}
+        platform_version: {type: string, description: The release the control plane had, example: 1.37.4}
+        size_bytes: {type: integer, format: int64, nullable: true, description: The size of the file with it}
+        user: {type: string, nullable: true, description: Who has asked for it}
+        created_at: {type: string, format: date-time}
+        finished_at: {type: string, format: date-time, nullable: true}
+    ClusterRestore:
+      type: object
+      additionalProperties: false
+      required: [backup_id]
+      properties:
+        backup_id: {type: string, format: uuid}
     KubeconfigRequest:
       type: object
       additionalProperties: false
@@ -1704,6 +1855,16 @@ components:
         may_be_empty:
           type: boolean
           description: Whether it is a new cluster. If not, a disk without data must not be used.
+        snapshot: {$ref: '#/components/schemas/DataSnapshot'}
+    DataSnapshot:
+      type: object
+      description: >-
+        What the data on the disk is made from, once. A disk that has it already is used as it is.
+      required: [id, size_bytes, sha256]
+      properties:
+        id: {type: string, format: uuid}
+        size_bytes: {type: integer, format: int64}
+        sha256: {type: string, description: "Of the whole file, in hexadecimal digits"}
     BootstrapFile:
       type: object
       required: [path, mode, content]

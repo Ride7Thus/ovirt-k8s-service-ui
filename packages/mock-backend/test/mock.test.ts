@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import type { Cluster, ClusterCreate, NodeGroup } from '@k8s-ui/shared';
+import type { Backup, Cluster, ClusterCreate, NodeGroup } from '@k8s-ui/shared';
 import { buildMock, IDS, SCENARIOS } from '../src';
 
 let mock: FastifyInstance;
@@ -116,6 +116,37 @@ describe('mock of ovirt-k8s-service', () => {
     const nodes = (await call('GET', `${staging}/nodes`)).json() as { role: string; kubelet_version: string }[];
     expect(nodes.filter((n) => n.role === 'control-plane').map((n) => n.kubelet_version)).toEqual(['v1.36.7']);
     expect((await call('GET', `/node-groups/${workers.id}`)).json()).toMatchObject({ kubernetes_version: '1.35', upgrade_available: true });
+    expect(await violations()).toEqual([]);
+  });
+
+  it('makes backups and goes back to one', async () => {
+    const at = (n: number) => `/clusters/${IDS.cluster(n)}`;
+    const list = async (n: number) => (await call('GET', `${at(n)}/backups`)).json() as Backup[];
+    const restore = (n: number, backup: number) => call('POST', `${at(n)}/restore`, { backup_id: IDS.backup(backup) });
+    expect((await list(1)).map((b) => b.id)).toEqual([5, 4, 3, 2, 1].map(IDS.backup));
+
+    const made = await call('POST', `${at(1)}/backups`);
+    expect([made.statusCode, made.json().status, made.json().user]).toEqual([202, 'CREATING', 'admin@internal']);
+    // the one that is being made is enough
+    expect((await call('POST', `${at(1)}/backups`)).json().id).toBe(made.json().id);
+    for (const n of [3, 4, 5, 6]) expect((await call('POST', `${at(n)}/backups`)).statusCode).toBe(409);
+    await tick();
+    expect((await list(1))[0]).toMatchObject({ id: made.json().id, status: 'AVAILABLE' });
+    expect((await call('DELETE', `${at(1)}/backups/${made.json().id}`)).statusCode).toBe(204);
+    expect((await call('DELETE', `${at(1)}/backups/${made.json().id}`)).statusCode).toBe(404);
+
+    // a backup of another cluster; one that is older than the node groups
+    expect((await restore(1, 6)).json().errors[0].field).toBe('backup_id');
+    expect((await restore(1, 1)).json().detail).toContain('general, db');
+    // the way back from an upgrade
+    await call('POST', `${at(2)}/upgrade`, { kubernetes_version: '1.36' });
+    await tick(4);
+    expect((await call('GET', at(2))).json()).toMatchObject({ status: 'ACTIVE', platform_version: '1.36.8', health: { issues: [] } });
+    expect((await restore(2, 6)).json()).toMatchObject({ status: 'UPDATING', platform_version: '1.35.11' });
+    expect((await call('DELETE', `${at(2)}/backups/${IDS.backup(6)}`)).statusCode).toBe(409);
+    await tick(4);
+    expect((await call('GET', at(2))).json()).toMatchObject({ status: 'ACTIVE', kubernetes_version: '1.35' });
+    expect((await list(2))[0]).toMatchObject({ reason: 'restore', platform_version: '1.36.8' });
     expect(await violations()).toEqual([]);
   });
 

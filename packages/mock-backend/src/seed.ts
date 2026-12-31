@@ -1,7 +1,7 @@
 // What a session starts with. `default` has a cluster in every status, with
 // problems and without, a DEGRADED node group and a node of every kind.
-import type { Cluster, ClusterStep, HealthIssue, Node, NodeGroup } from '@k8s-ui/shared';
-import { NOW, STEPS, withDefault, type Session, type ClusterRow } from './state';
+import type { Backup, Cluster, ClusterStep, HealthIssue, Node, NodeGroup } from '@k8s-ui/shared';
+import { NOW, STEPS, withDefault, type BackupRow, type Session, type ClusterRow } from './state';
 
 export const SCENARIOS = ['default', 'empty', 'no-versions', 'old-autoscaling', 'unavailable'] as const;
 export type Scenario = (typeof SCENARIOS)[number];
@@ -25,6 +25,7 @@ export const IDS = {
   group: (n: number) => uuid(9, n),
   vm: (n: number) => uuid(10, n),
   other: (n: number) => uuid(11, n),
+  backup: (n: number) => uuid(12, n),
 };
 
 const CA = Buffer.from('-----BEGIN CERTIFICATE-----\nMIIBmockCertificateOfTheClusterNotARealOne\n-----END CERTIFICATE-----\n').toString('base64');
@@ -160,6 +161,22 @@ function clusters(s: Session) {
     const n = ++vm;
     return s.addNode(c, g, { vm_id: IDS.vm(n), name: `ovks-${c.name}-${g?.name ?? 'cp'}-${(0xa3f100 + n * 37).toString(16)}`, internal_ip: `10.0.0.${20 + n}`, created_at: ago(created), ...o });
   };
+  const backup = (c: C, n: number, created: number, reason: Backup['reason'], o: Partial<BackupRow> = {}) =>
+    s.backups.push({
+      id: IDS.backup(n),
+      cluster_id: c.id,
+      status: 'AVAILABLE',
+      status_reason: null,
+      reason,
+      kubernetes_version: c.kubernetes_version,
+      platform_version: c.platform_version!,
+      template_id: c.template_id!,
+      size_bytes: 3_145_728 + n * 262_144,
+      user: null,
+      created_at: ago(created),
+      finished_at: ago(created),
+      ...o,
+    });
   const starting: Partial<Node> = { kubernetes_ready: false, kubelet_version: null, lifecycle_state: 'Pending:Wait' };
   const issue = (code: HealthIssue['code'], message: string, ...resource_ids: string[]): HealthIssue => ({ code, message, resource_ids });
 
@@ -201,6 +218,13 @@ function clusters(s: Session) {
   s.event(prod.id, 'NodeGroupDegraded', 'db: Fewer nodes than desired are ready: 2', { warning: true, time: ago(8) });
   s.event(prod.id, 'KubeconfigIssued', 'A kubeconfig was issued, valid until 2026-12-29T10:30:00Z', { user: true, time: ago(90) });
 
+  // before its upgrade
+  backup(prod, 1, 2 * DAY, 'upgrade', { kubernetes_version: '1.36', platform_version: '1.36.8', template_id: IDS.template(2), size_bytes: 2_936_012 });
+  backup(prod, 2, 15 * 60, 'schedule');
+  backup(prod, 3, 9 * 60, 'schedule');
+  backup(prod, 4, 5 * 60, 'user', { user: s.user, size_bytes: 12_582_912 });
+  backup(prod, 5, 3 * 60, 'schedule');
+
   const staging = addCluster(s, 2, 'staging', 'ACTIVE', 60 * DAY, {
     kubernetes_version: '1.35',
     // made before the catalog got the image of 1.35.12
@@ -211,11 +235,18 @@ function clusters(s: Session) {
   node(staging, null, 60 * DAY - 2);
   for (let i = 0; i < 2; i++) node(staging, workers, 60 * DAY - 20 - i);
 
+  backup(staging, 6, 8 * 60, 'schedule');
+  const full = 'no space left on device';
+  backup(staging, 7, 2 * 60, 'schedule', { status: 'CREATING', status_reason: full, size_bytes: null, finished_at: null });
+  staging.health.issues = [issue('BackupFailed', `The cluster is not backed up: ${full}`)];
+  s.event(staging.id, 'BackupFailed', staging.health.issues[0].message, { warning: true, time: ago(2 * 60) });
+
   const billing = addCluster(s, 3, 'billing', 'UPDATING', 40 * DAY, { kubernetes_version: '1.36', status_reason: 'The new control plane node is not ready yet' });
   billing.health.issues = [issue('CertificateExpiring', 'The certificate of the Kubernetes API is valid until 2027-01-10', billing.id)];
   s.volumes.set(billing.id, 2);
   const spare = addGroup(s, 4, billing, 'workers', 40 * DAY - 5, [0, 1, 2], { status: 'UPDATING' });
   node(billing, null, 4, { ...starting, bootstrap_state: 'Running', bootstrap_message: 'kubeadm init' });
+  backup(billing, 8, 7, 'upgrade', { kubernetes_version: '1.35', platform_version: '1.35.12', template_id: IDS.template(3) });
   s.event(billing.id, 'ClusterUpgrade', 'The upgrade of the control plane to the image of 1.36.8 was asked for', { user: true, time: ago(7) });
   node(billing, spare, 40 * DAY - 8);
 

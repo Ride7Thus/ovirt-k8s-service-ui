@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient, type QueryKey } from '@tanstack/
 import {
   ApiError,
   compareVersions,
+  type Backup,
   type Cluster,
   type ClusterEvent,
   type EngineCatalog,
@@ -79,6 +80,12 @@ export function useNodeGroups(cluster: string) {
 export function useNodes(cluster: string) {
   const api = useApi();
   return useList<Node[]>([...keys.clusters, cluster, 'nodes'], async () => (await api.ovks.GET('/v1/clusters/{cluster_id}/nodes', { params: { path: { cluster_id: cluster } } })).data!);
+}
+
+/** The backups of a cluster, the newest first. */
+export function useBackups(cluster: string) {
+  const api = useApi();
+  return useList<Backup[]>([...keys.clusters, cluster, 'backups'], async () => (await api.ovks.GET('/v1/clusters/{cluster_id}/backups', { params: { path: { cluster_id: cluster } } })).data!);
 }
 
 export const EVENTS_LIMIT = 200;

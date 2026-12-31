@@ -202,6 +202,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/clusters/{cluster_id}/backups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cluster_id: components["parameters"]["ClusterId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The backups of a cluster, the newest first
+         * @description A backup has all objects of the Kubernetes API (etcd), not the data on persistent volumes. The service makes them by itself at the interval of its configuration, and before an upgrade or a restore.
+         */
+        get: operations["listBackups"];
+        put?: never;
+        /**
+         * Back up a cluster now
+         * @description While one is being made, that one is returned.
+         */
+        post: operations["createBackup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/clusters/{cluster_id}/backups/{backup_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cluster_id: components["parameters"]["ClusterId"];
+                backup_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a backup */
+        delete: operations["deleteBackup"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/clusters/{cluster_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cluster_id: components["parameters"]["ClusterId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Go back to a backup
+         * @description The control plane VM is replaced by one with the data of the backup, on a new disk, and with the version of Kubernetes of then. Everything that was changed in the cluster since is lost; the data on persistent volumes is not touched. It also ends an upgrade that does not come to an end. The Kubernetes API does not answer for some minutes meanwhile. 409 when a node group is newer than the backup.
+         */
+        post: operations["restoreCluster"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/clusters/{cluster_id}/nodes": {
         parameters: {
             query?: never;
@@ -323,6 +391,26 @@ export interface paths {
          * @description The service finds the cluster and the role of the VM itself. The first `bootstrap_key` of a VM is the only one that gets an answer, and none does once the node is ready.
          */
         post: operations["bootstrapNode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/node/v1/snapshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The data for the disk of a control plane node, as `etcdutl snapshot restore` takes it
+         * @description For the node that got a `data_disk` with a `snapshot`, and only until it is ready.
+         */
+        post: operations["getSnapshot"];
         delete?: never;
         options?: never;
         head?: never;
@@ -764,7 +852,7 @@ export interface components {
          * @description Later versions add codes; show one you do not know as it is.
          * @enum {string}
          */
-        HealthIssueCode: "NodeBootstrapTimeout" | "NodeIdentityRejected" | "ApiUnreachable" | "ControlPlaneUnhealthy" | "EtcdQuorumLost" | "EtcdMemberUnhealthy" | "AutoscalingUnavailable" | "LoadBalancerError" | "CertificateExpiring";
+        HealthIssueCode: "NodeBootstrapTimeout" | "NodeIdentityRejected" | "ApiUnreachable" | "ControlPlaneUnhealthy" | "EtcdQuorumLost" | "EtcdMemberUnhealthy" | "AutoscalingUnavailable" | "LoadBalancerError" | "CertificateExpiring" | "BackupFailed";
         /** @description The nodes are those of the control plane and the workers */
         ClusterSummary: {
             /** Format: int32 */
@@ -798,6 +886,40 @@ export interface components {
             floating_ip_id: string | null;
             /** @description The disk of the engine with all data of the cluster (etcd); it outlives the control plane VM */
             data_disk_id: string | null;
+        };
+        Backup: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            status: "CREATING" | "AVAILABLE";
+            /** @description Why it could not be made the last time; it is tried again */
+            status_reason: string | null;
+            /**
+             * @description What it was made for
+             * @enum {string}
+             */
+            reason: "schedule" | "user" | "upgrade" | "restore";
+            kubernetes_version: components["schemas"]["MinorVersion"];
+            /**
+             * @description The release the control plane had
+             * @example 1.37.4
+             */
+            platform_version: string;
+            /**
+             * Format: int64
+             * @description The size of the file with it
+             */
+            size_bytes: number | null;
+            /** @description Who has asked for it */
+            user: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            finished_at: string | null;
+        };
+        ClusterRestore: {
+            /** Format: uuid */
+            backup_id: string;
         };
         KubeconfigRequest: {
             /**
@@ -1010,6 +1132,16 @@ export interface components {
             path: string;
             /** @description Whether it is a new cluster. If not, a disk without data must not be used. */
             may_be_empty: boolean;
+            snapshot?: components["schemas"]["DataSnapshot"];
+        };
+        /** @description What the data on the disk is made from, once. A disk that has it already is used as it is. */
+        DataSnapshot: {
+            /** Format: uuid */
+            id: string;
+            /** Format: int64 */
+            size_bytes: number;
+            /** @description Of the whole file, in hexadecimal digits */
+            sha256: string;
         };
         BootstrapFile: {
             /** @description An absolute path */
@@ -1677,6 +1809,120 @@ export interface operations {
             default: components["responses"]["OtherError"];
         };
     };
+    listBackups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cluster_id: components["parameters"]["ClusterId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Backup"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["OtherError"];
+        };
+    };
+    createBackup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cluster_id: components["parameters"]["ClusterId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The backup is `CREATING` */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Backup"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["OtherError"];
+        };
+    };
+    deleteBackup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cluster_id: components["parameters"]["ClusterId"];
+                backup_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["OtherError"];
+        };
+    };
+    restoreCluster: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cluster_id: components["parameters"]["ClusterId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClusterRestore"];
+            };
+        };
+        responses: {
+            /** @description The cluster is `UPDATING` until the control plane works with the data */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Cluster"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["OtherError"];
+        };
+    };
     listNodes: {
         parameters: {
             query?: never;
@@ -1965,6 +2211,36 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["Invalid"];
+            429: components["responses"]["TooManyRequests"];
+            502: components["responses"]["BadGateway"];
+            default: components["responses"]["OtherError"];
+        };
+    };
+    getSnapshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BootstrapRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];

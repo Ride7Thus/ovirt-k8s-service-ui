@@ -84,6 +84,62 @@ test.describe('Cluster', () => {
     await expect(page.getByTestId('cluster-updating')).toHaveCount(0);
   });
 
+  test('backups: one now, one less', async ({ page, openApp }) => {
+    const token = await openApp(at(1, 'backups'));
+    const list = page.getByTestId('list-backups');
+    const rows = list.getByRole('row');
+    await expect(page.getByTestId('tab-backups')).toContainText('(5)');
+    await expect(rows.nth(1)).toContainText('Schedule');
+    await expect(rows.nth(2)).toContainText('12 MiB');
+    await expect(rows.nth(2)).toContainText('admin@internal');
+    await shot(page, S, '08-backups');
+    await page.getByTestId('backup-new').click();
+    await expect(page.getByText('The backup of prod has started')).toBeVisible();
+    await expect(rows.nth(1)).toContainText('Creating');
+    await expect(page.getByTestId('backup-new')).toBeDisabled();
+    await rows.nth(1).click();
+    await expect(page.getByTestId('action-restore')).toBeDisabled();
+    await tick(token);
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await expect(rows.nth(1)).toContainText('Available');
+    await page.getByTestId('action-remove-backup').click();
+    await shot(page, S, '09-backup-remove');
+    await page.getByTestId('dialog-ok').click();
+    await expect(rows).toHaveCount(6);
+  });
+
+  test('back to a backup', async ({ page, openApp }) => {
+    const token = await openApp(at(1, 'backups'));
+    const rows = page.getByTestId('list-backups').getByRole('row');
+    // the node groups are newer than the oldest one
+    await rows.nth(5).click();
+    await page.getByTestId('action-restore').click();
+    await expect(page.getByTestId('restore-blocked')).toContainText('Newer than the backup: general, db');
+    await expect(page.getByTestId('dialog-ok')).toBeDisabled();
+    await page.getByTestId('dialog-cancel').click();
+    await rows.nth(1).click();
+    await page.getByTestId('action-restore').click();
+    await expect(page.getByTestId('dialog-ok')).toBeDisabled();
+    await page.locator('#restore-name').fill('prod');
+    await shot(page, S, '10-restore');
+    await page.getByTestId('dialog-ok').click();
+    await expect(page.getByText('The restore of prod has started')).toBeVisible();
+    await expect(rows.nth(1)).toContainText('Before a restore');
+    await page.getByTestId('tab-general').click();
+    await expect(page.getByTestId('cluster-updating')).toBeVisible();
+    await tick(token, 4);
+    await page.reload();
+    await expect(page.getByTestId('cluster-updating')).toHaveCount(0);
+  });
+
+  test('a cluster that cannot be backed up', async ({ page, openApp }) => {
+    await openApp(at(2));
+    await expect(page.getByTestId('issue-BackupFailed')).toContainText('no space left on device');
+    await page.getByTestId('tab-backups').click();
+    await expect(page.getByTestId('list-backups')).toContainText('no space left on device');
+    await shot(page, S, '11-backup-failed');
+  });
+
   test('an unknown cluster', async ({ page, openApp }) => {
     await openApp(at(99));
     await expect(page.getByTestId('error-alert')).toContainText('It was removed or the link is wrong.');

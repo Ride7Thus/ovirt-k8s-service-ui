@@ -19,6 +19,7 @@ has not been used with a real oVirt yet.
   edit, upgrade to a newer image, remove.
 - Nodes: the lifecycle state of the VM next to the state in Kubernetes, and why
   a node did not join. Events of the cluster.
+- Backups of a cluster: the list, a new one, remove, and going back to one.
 - Kubernetes versions: the catalog of releases and VM templates; add,
   deprecate, remove.
 - Service info: the services ovirt-k8s-service depends on and whether it can

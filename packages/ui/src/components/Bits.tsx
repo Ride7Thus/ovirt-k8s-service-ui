@@ -2,7 +2,7 @@ import { ClipboardCopy, Label, List, ListItem, Tooltip } from '@patternfly/react
 import { ArrowCircleDownIcon, ArrowCircleUpIcon, ExclamationCircleIcon, ExclamationTriangleIcon, InProgressIcon, QuestionCircleIcon } from '@patternfly/react-icons';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import type { Cluster, ClusterStatus, Node, NodeGroupStatus } from '@k8s-ui/shared';
+import type { Backup, Cluster, ClusterStatus, Node, NodeGroupStatus } from '@k8s-ui/shared';
 import { useT } from '../i18n';
 
 /** oVirt-style up/down status arrow. */
@@ -68,17 +68,20 @@ export function Copy({ text, testId }: { text: string; testId?: string }) {
   );
 }
 
-const STATUS: Record<ClusterStatus | NodeGroupStatus, { color: Color; icon?: ReactNode }> = {
+type Status = ClusterStatus | NodeGroupStatus | Backup['status'];
+
+const STATUS: Record<Status, { color: Color; icon?: ReactNode }> = {
   CREATING: { color: 'blue', icon: <InProgressIcon /> },
   ACTIVE: { color: 'green' },
+  AVAILABLE: { color: 'green' },
   UPDATING: { color: 'blue', icon: <InProgressIcon /> },
   DEGRADED: { color: 'orange', icon: <ExclamationTriangleIcon /> },
   FAILED: { color: 'red', icon: <ExclamationCircleIcon /> },
   DELETING: { color: 'orange', icon: <InProgressIcon /> },
 };
 
-/** Status of a cluster or of a node group. */
-export function StatusLabel({ status }: { status: ClusterStatus | NodeGroupStatus }) {
+/** Status of a cluster, a node group or a backup. */
+export function StatusLabel({ status }: { status: Status }) {
   const { t } = useT();
   return (
     <span data-state={status}>

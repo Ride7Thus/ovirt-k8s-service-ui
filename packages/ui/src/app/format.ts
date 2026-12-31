@@ -34,6 +34,12 @@ export function sizeText(x: { cpu: number; memory_gb: number; disk_size_gb: numb
   return [t('common.vcpus', { n: x.cpu }), t('common.gib', { n: x.memory_gb }), t('common.disk', { n: x.disk_size_gb })].join(' · ');
 }
 
+/** "3.1 MiB", "12 MiB" */
+export function mibText(bytes: number, t: T): string {
+  const n = bytes / 1024 / 1024;
+  return t('common.mib', { n: n < 10 ? n.toFixed(1) : Math.round(n) });
+}
+
 export function problemText(p: Problem, t: T): string {
   return t(`rule.${p.code}`, p.vars);
 }
