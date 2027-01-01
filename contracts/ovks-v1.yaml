@@ -1217,11 +1217,18 @@ components:
       pattern: ^[a-z][a-z0-9]*(-[a-z0-9]+(\.[a-z0-9]+)*)*$
       x-message: must be an operating system, e.g. debian-13
       example: debian-13
+    NodeArchitecture:
+      type: string
+      enum: [amd64, arm64]
+      description: >-
+        The processors of the nodes, named as in the label `kubernetes.io/arch`. This version of the
+        service has only images for `amd64`.
     NodeImage:
       type: object
-      required: [os, patch, template_id]
+      required: [os, architecture, patch, template_id]
       properties:
         os: {$ref: '#/components/schemas/NodeOs'}
+        architecture: {$ref: '#/components/schemas/NodeArchitecture'}
         patch: {$ref: '#/components/schemas/PatchVersion'}
         template_id:
           type: string
@@ -1248,7 +1255,7 @@ components:
           description: The oVirt template of `default_os`, as in `images`
         images:
           type: array
-          description: One of each operating system
+          description: One of each operating system and architecture, the two together tell them apart
           items: {$ref: '#/components/schemas/NodeImage'}
     KubernetesVersionCreate:
       type: object

@@ -286,8 +286,8 @@ function clusters(s: Session) {
 export function seed(s: Session, scenario: string) {
   engineAndProvider(s);
   if (scenario !== 'no-versions') {
-    const rocky = (patch: string, template_id: string) => ({ os: 'rocky-9', patch, template_id });
-    const debian = { os: 'debian-13', patch: '1.37.4', template_id: IDS.template(7) };
+    const rocky = (patch: string, template_id: string) => ({ os: 'rocky-9', architecture: 'amd64' as const, patch, template_id });
+    const debian = { os: 'debian-13', architecture: 'amd64' as const, patch: '1.37.4', template_id: IDS.template(7) };
     for (const v of [
       { version: '1.37', status: 'available' as const, images: [debian, rocky('1.37.4', IDS.template(1))] },
       { version: '1.36', status: 'available' as const, images: [rocky('1.36.8', IDS.template(2))] },

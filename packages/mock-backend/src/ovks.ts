@@ -159,7 +159,7 @@ const HANDLERS: Record<string, Handler> = {
     if (!supported.includes(b.version)) throw invalid('version', `this version of the service does not support Kubernetes ${b.version}, only ${supported.join(', ')}`);
     checkTemplate(s, b.template_id);
     if (s.versions.has(b.version)) throw new HttpError(409, 'This version is in the catalog already');
-    const row = withDefault({ version: b.version, status: b.status ?? 'available', default_os: b.os, images: [{ os: b.os, patch: b.patch, template_id: b.template_id }] });
+    const row = withDefault({ version: b.version, status: b.status ?? 'available', default_os: b.os, images: [{ os: b.os, architecture: 'amd64', patch: b.patch, template_id: b.template_id }] });
     s.versions.set(b.version, row);
     return { status: 201, body: row };
   },
@@ -177,7 +177,7 @@ const HANDLERS: Record<string, Handler> = {
     const { os } = c.params;
     checkPatchOf(row.version, b.patch);
     if (row.images.find((i) => i.os === os)?.template_id !== b.template_id) checkTemplate(s, b.template_id);
-    const images = [...row.images.filter((i) => i.os !== os), { os, ...b }].sort((x, y) => (x.os < y.os ? -1 : 1));
+    const images = [...row.images.filter((i) => i.os !== os), { os, architecture: 'amd64' as const, ...b }].sort((x, y) => (x.os < y.os ? -1 : 1));
     const changed = withDefault({ ...row, images });
     s.versions.set(row.version, changed);
     return ok(changed);

@@ -651,8 +651,14 @@ export interface components {
          * @example debian-13
          */
         NodeOs: string;
+        /**
+         * @description The processors of the nodes, named as in the label `kubernetes.io/arch`. This version of the service has only images for `amd64`.
+         * @enum {string}
+         */
+        NodeArchitecture: "amd64" | "arm64";
         NodeImage: {
             os: components["schemas"]["NodeOs"];
+            architecture: components["schemas"]["NodeArchitecture"];
             patch: components["schemas"]["PatchVersion"];
             /**
              * Format: uuid
@@ -675,7 +681,7 @@ export interface components {
              * @description The oVirt template of `default_os`, as in `images`
              */
             template_id: string;
-            /** @description One of each operating system */
+            /** @description One of each operating system and architecture, the two together tell them apart */
             images: components["schemas"]["NodeImage"][];
         };
         /** @description The version with its first image, which is the default one */
