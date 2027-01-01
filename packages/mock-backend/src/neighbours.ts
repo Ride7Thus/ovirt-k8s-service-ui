@@ -17,7 +17,7 @@ export const ENGINE_LISTS: Record<string, { op: string; body: (s: Session) => un
   vnicprofiles: {
     op: 'listVnicProfiles',
     body: (s) => ({
-      vnic_profile: s.engine.vnicProfiles.map((p) => ({ ...ref('vnicprofiles', p.id), name: p.name, network: ref('networks', s.engine.networks.find((n) => n.name === p.network)?.id) })),
+      vnic_profile: s.engine.vnicProfiles.map((p) => ({ ...ref('vnicprofiles', p.id), name: p.name, description: p.description, network: ref('networks', s.engine.networks.find((n) => n.name === p.network)?.id) })),
     }),
   },
   templates: {

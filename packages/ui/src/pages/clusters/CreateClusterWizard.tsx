@@ -1,5 +1,5 @@
 // "Create cluster": the cluster and, unless it is turned off, its first node group.
-import { Checkbox, CodeBlock, CodeBlockCode, ExpandableSection, Form, FormGroup, FormSelect, FormSelectOption, Modal, ModalVariant, Radio, ToggleGroup, ToggleGroupItem, Wizard, WizardHeader, WizardStep } from '@patternfly/react-core';
+import { AlertActionLink, Checkbox, CodeBlock, CodeBlockCode, ExpandableSection, Form, FormGroup, FormSelect, FormSelectOption, Modal, ModalVariant, Radio, ToggleGroup, ToggleGroupItem, Wizard, WizardHeader, WizardStep } from '@patternfly/react-core';
 import { useState, type ReactNode } from 'react';
 import { stringify } from 'yaml';
 import {
@@ -322,16 +322,27 @@ export function CreateClusterWizard({ onClose, onCreated }: { onClose: () => voi
 
   const network = (
     <>
+      {!provider.available && (
+        <Alert
+          variant="warning"
+          isInline
+          title={t('wizard.noProvider')}
+          data-testid="wiz-no-provider"
+          actionLinks={<AlertActionLink onClick={() => provider.refetch()}>{t('common.retry')}</AlertActionLink>}
+        >
+          {errorMessage(provider.error)}
+        </Alert>
+      )}
       <FormGroup label={t('cluster.vnicProfile')} fieldId="wiz-vnic" isRequired>
         <ItemSelect
           id="wiz-vnic"
           value={f.vnic}
           onChange={(vnic) => set({ vnic })}
-          items={engine.data?.vnicProfiles ?? []}
+          items={engine.profiles}
           available={engine.has('vnicProfiles')}
           loading={engine.isLoading}
           empty={t('wizard.choose')}
-          label={(p) => (p.network ? `${p.name} (${p.network})` : p.name)}
+          label={engine.profileLabel}
         />
         {errorOr('vnic')}
       </FormGroup>

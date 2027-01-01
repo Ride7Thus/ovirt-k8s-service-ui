@@ -18,6 +18,8 @@ async function open(page: Page, name = 'web') {
 
 async function network(page: Page) {
   await next(page).click();
+  // those of the groups of ovirt-autoscaling are not to be chosen
+  await expect(page.locator('#wiz-vnic option', { hasText: 'asg-' })).toHaveCount(0);
   await selectByText(page.locator('#wiz-vnic'), 'k8s-nodes (k8s-nodes)');
   await page.locator('#wiz-subnet-k8s-nodes-v4').check();
 }
@@ -220,6 +222,7 @@ test.describe('Create cluster', () => {
     await open(page);
     await expect(page.locator('#wiz-ovirt-cluster')).toHaveAttribute('placeholder', '00000000-0000-0000-0000-000000000000');
     await next(page).click();
+    await expect(page.getByTestId('wiz-no-provider')).toContainText('The ovirt-provider-ovn answered 503');
     await page.locator('#wiz-vnic').fill('k8s-nodes');
     await expect(page.getByTestId('error-vnic')).toContainText('An ID');
     await page.locator('#wiz-vnic').fill(IDS.profile(1));

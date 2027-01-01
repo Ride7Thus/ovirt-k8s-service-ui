@@ -89,7 +89,7 @@ export class Session {
   readonly engine = {
     clusters: [] as EngineItem[],
     networks: [] as EngineItem[],
-    vnicProfiles: [] as (EngineItem & { network: string })[],
+    vnicProfiles: [] as (EngineItem & { network: string; description?: string })[],
     templates: [] as EngineTemplateRow[],
   };
   readonly provider: ProviderState = { networks: [], subnets: [], routers: [] };

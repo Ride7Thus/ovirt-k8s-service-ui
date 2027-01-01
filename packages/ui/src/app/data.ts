@@ -9,6 +9,7 @@ import {
   type ClusterEvent,
   type EngineCatalog,
   type EngineItem,
+  type EngineVnicProfile,
   type Info,
   type KubernetesVersion,
   type Node,
@@ -138,7 +139,14 @@ export function useEngine() {
   for (const list of [d?.clusters, d?.vnicProfiles, d?.templates] as (EngineItem[] | undefined)[]) for (const x of list ?? []) names.set(x.id, x.name);
   /** whether there is a list to choose from; while it loads there will be */
   const has = (kind: EngineKind) => (d ? !d.unavailable.includes(kind) : !q.isError);
-  return { ...q, names, has };
+  /** the vNIC profiles to choose from: those of the groups of ovirt-autoscaling go with the groups */
+  const profiles = (d?.vnicProfiles ?? []).filter((p) => !p.managed);
+  const several = new Set(profiles.map((p) => p.dataCenter)).size > 1;
+  const profileLabel = (p: EngineVnicProfile) => {
+    const of = [p.network, several && p.dataCenter].filter(Boolean).join(', ');
+    return of ? `${p.name} (${of})` : p.name;
+  };
+  return { ...q, names, has, profiles, profileLabel };
 }
 
 export function useProvider() {

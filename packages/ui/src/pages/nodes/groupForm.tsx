@@ -237,11 +237,11 @@ export function GroupFields({
                 id="group-vnic"
                 value={f.vnicProfile}
                 onChange={(vnicProfile) => set({ vnicProfile })}
-                items={engine.data?.vnicProfiles ?? []}
+                items={engine.profiles}
                 available={engine.has('vnicProfiles')}
                 loading={engine.isLoading}
                 empty={t('group.asCluster')}
-                label={(p) => (p.network ? `${p.name} (${p.network})` : p.name)}
+                label={engine.profileLabel}
               />
               {errors.vnicProfile ? fieldError(errors.vnicProfile, 'vnic') : fieldHelp(t('group.vnicHelp'))}
             </FormGroup>

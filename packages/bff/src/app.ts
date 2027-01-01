@@ -25,6 +25,8 @@ import type { Config } from './config';
 
 const HOP_BY_HOP = new Set(['connection', 'keep-alive', 'transfer-encoding', 'upgrade', 'content-length', 'content-encoding']);
 const BLANK_TEMPLATE_ID = '00000000-0000-0000-0000-000000000000';
+/** the description ovirt-autoscaling gives to the vNIC profiles of its groups */
+const MANAGED = /^managed by ovirt-autoscaling\b/;
 const API_PREFIX = '/api/ovks';
 
 /**
@@ -148,7 +150,12 @@ export function buildApp(cfg: Config, logTo?: { write(line: string): void }): Fa
     const clusterNames = new Map(clusters.map((c) => [c.id as string, c.name as string]));
     return {
       clusters: clusters.map((c) => ({ id: c.id, name: c.name })).sort(byName),
-      vnicProfiles: profiles.map((p) => ({ id: p.id, name: p.name, network: networkOf.get(p.network?.id)?.name, dataCenter: dataCenterNames.get(networkOf.get(p.network?.id)?.data_center?.id) })).sort(byName),
+      vnicProfiles: profiles
+        .map((p) => {
+          const network = networkOf.get(p.network?.id);
+          return { id: p.id, name: p.name, network: network?.name, dataCenter: dataCenterNames.get(network?.data_center?.id), managed: MANAGED.test(p.description ?? '') || undefined };
+        })
+        .sort(byName),
       templates: templates
         .filter((t) => t.id !== BLANK_TEMPLATE_ID)
         .map((t) => {

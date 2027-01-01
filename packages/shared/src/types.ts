@@ -51,6 +51,8 @@ export interface EngineVnicProfile extends EngineItem {
   network?: string;
   /** name of its data center: a profile of another one may have the same name */
   dataCenter?: string;
+  /** ovirt-autoscaling has made it for a group of its own and removes it with the group */
+  managed?: boolean;
 }
 
 export interface EngineTemplate extends EngineItem {

@@ -39,6 +39,7 @@ function engineAndProvider(s: Session) {
     s.engine.vnicProfiles.push({ id: IDS.profile(i + 1), name, network: name });
   });
   s.engine.vnicProfiles.push({ id: IDS.profile(9), name: 'k8s-nodes-limited', network: 'k8s-nodes' });
+  s.engine.vnicProfiles.push({ id: IDS.profile(10), name: 'asg-ovks-1f0c2b7a-control-plane-nic1', network: 'k8s-nodes', description: 'managed by ovirt-autoscaling, group 0b6ad35c-5a38-455e-9d03-6b8360d9d478' });
   s.engine.templates.push(
     { id: IDS.template(1), name: 'ovks-node-1.37.4-rocky-9-4f88f420', cluster: 'Default', status: 'ok' },
     { id: IDS.template(2), name: 'ovks-node-1.36.8-rocky-9-91c2ab07', cluster: 'Default', status: 'ok' },

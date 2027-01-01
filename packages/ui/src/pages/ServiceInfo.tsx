@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 import { errorMessage, type Dependency } from '@k8s-ui/shared';
 import { Alert } from '../components/Alert';
 import { useCapabilities } from '../app/capabilities';
-import { useEngine, useInfo, useProvider } from '../app/data';
+import { useClusters, useEngine, useInfo, useProvider } from '../app/data';
 import { formatTime } from '../app/format';
 import { Mono, Muted, UpDown } from '../components/Bits';
 import { Fields } from '../components/Details';
@@ -31,6 +31,8 @@ export function ServiceInfo() {
   const caps = useCapabilities();
   const engine = useEngine();
   const provider = useProvider();
+  // it tells why the controller does nothing when that is the database
+  const clusters = useClusters();
   const old = info.data?.dependencies.find((d) => d.state === 'TooOld');
 
   /** how a list of the dialogs is read */
@@ -71,6 +73,7 @@ export function ServiceInfo() {
                           t('service.controller'),
                           <span key="s" data-testid="controller-state">
                             <UpDown up={info.data.controller.healthy} /> {t(info.data.controller.healthy ? 'service.healthy' : 'service.unhealthy')}
+                            {!info.data.controller.healthy && <div className="k8s-reason">{clusters.error ? errorMessage(clusters.error) : t('service.unhealthyHelp')}</div>}
                           </span>,
                         ],
                         ...info.data.dependencies.map((d): [string, ReactNode] => [t(`dependency.${d.name}`), <DependencyState key={d.name} d={d} />]),
