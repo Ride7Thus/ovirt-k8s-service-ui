@@ -88,6 +88,17 @@ export function useBackups(cluster: string) {
   return useList<Backup[]>([...keys.clusters, cluster, 'backups'], async () => (await api.ovks.GET('/v1/clusters/{cluster_id}/backups', { params: { path: { cluster_id: cluster } } })).data!);
 }
 
+/** The last events of all clusters, the newest first; twice as often as the lists. */
+export function useAllEvents(limit: number) {
+  const api = useApi();
+  const { interval } = useAutoRefresh();
+  return useQuery<ClusterEvent[]>({
+    queryKey: [...keys.clusters, 'all-events', limit],
+    queryFn: async () => (await api.ovks.GET('/v1/events', { params: { query: { limit } } })).data!,
+    refetchInterval: interval && interval / 2,
+  });
+}
+
 export const EVENTS_LIMIT = 200;
 
 /** The last events of a cluster, the newest first. */

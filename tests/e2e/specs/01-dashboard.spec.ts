@@ -20,7 +20,11 @@ test.describe('Dashboard', () => {
     await expect(attention).toContainText('dev: the creation has taken 42 min so far');
     await expect(attention).toContainText('lab: the creation has failed: ControlPlaneInit');
     await expect(page.getByTestId('list-dash-clusters').getByRole('row')).toHaveCount(7);
-    await expect(page.getByTestId('app-version')).toHaveText('UI 0.1.0-test · 1a2b3c4 · 2026-12-20 10:00');
+    await expect(page.getByTestId('app-version')).toHaveText(/^UI 0\.1\.0-test · 1a2b3c4 · Dec 20, 2026, 10:00\sAM$/);
+    const events = page.getByTestId('dash-events').getByRole('listitem');
+    await expect(events.first()).toContainText('Dec 28, 2026');
+    await expect(events.filter({ hasText: 'NodeIdentityRejected' })).toHaveAttribute('data-type', 'Warning');
+    await expect(events.filter({ hasText: 'NodeIdentityRejected' }).getByRole('link')).toHaveText('prod');
     await shot(page, S, '01-dashboard');
     await attention.getByRole('link', { name: 'lab' }).click();
     await expect(page.getByTestId('cluster-failed')).toBeVisible();
@@ -29,6 +33,7 @@ test.describe('Dashboard', () => {
   test('empty', async ({ page, openApp }) => {
     await openApp('/dashboard', { scenario: 'empty' });
     await expect(page.getByTestId('dash-attention')).toContainText('All clusters are healthy.');
+    await expect(page.getByTestId('dash-events')).toContainText('No events');
     await shot(page, S, '02-dashboard-empty');
   });
 

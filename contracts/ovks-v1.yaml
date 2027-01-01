@@ -540,6 +540,28 @@ paths:
         '422': {$ref: '#/components/responses/Invalid'}
         default: {$ref: '#/components/responses/OtherError'}
 
+  /v1/events:
+    get:
+      tags: [clusters]
+      summary: The events of all clusters, the newest first
+      operationId: listAllEvents
+      parameters:
+        - name: limit
+          in: query
+          schema: {type: integer, format: int32, minimum: 1, maximum: 1000, default: 100}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Event'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/OtherError'}
+
   /v1/clusters/{cluster_id}/node-groups:
     parameters:
       - {$ref: '#/components/parameters/ClusterId'}
@@ -1528,15 +1550,25 @@ components:
     ClusterResources:
       type: object
       description: The objects of the cluster in the other services; null until they are created
-      required: [autoscaling_group_id, load_balancer_id, floating_ip_id, data_disk_id]
+      required:
+        - autoscaling_group_id
+        - autoscaling_group_name
+        - load_balancer_id
+        - load_balancer_name
+        - floating_ip_id
+        - data_disk_id
+        - data_disk_name
       properties:
         autoscaling_group_id: {type: string, nullable: true}
+        autoscaling_group_name: {type: string, nullable: true}
         load_balancer_id: {type: string, nullable: true}
+        load_balancer_name: {type: string, nullable: true}
         floating_ip_id: {type: string, nullable: true}
         data_disk_id:
           type: string
           nullable: true
           description: The disk of the engine with all data of the cluster (etcd); it outlives the control plane VM
+        data_disk_name: {type: string, nullable: true}
     Backup:
       type: object
       required: [id, status, status_reason, reason, kubernetes_version, platform_version, size_bytes, user, created_at, finished_at]
@@ -1628,8 +1660,9 @@ components:
         created_at: {type: string, format: date-time}
     Event:
       type: object
-      required: [time, type, reason, message, resource_id, user]
+      required: [cluster_id, time, type, reason, message, resource_id, user]
       properties:
+        cluster_id: {type: string, format: uuid}
         time: {type: string, format: date-time}
         type:
           type: string
@@ -1779,6 +1812,7 @@ components:
         - ovirt_cluster_id
         - vnic_profile_id
         - autoscaling_group_id
+        - autoscaling_group_name
         - created_at
         - updated_at
       properties:
@@ -1804,6 +1838,7 @@ components:
         ovirt_cluster_id: {type: string, format: uuid, nullable: true}
         vnic_profile_id: {type: string, format: uuid, nullable: true}
         autoscaling_group_id: {type: string, nullable: true}
+        autoscaling_group_name: {type: string, nullable: true}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
 

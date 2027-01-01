@@ -1,7 +1,7 @@
 // What a session starts with. `default` has a cluster in every status, with
 // problems and without, a DEGRADED node group and a node of every kind.
 import type { Backup, Cluster, ClusterStep, HealthIssue, Node, NodeGroup } from '@k8s-ui/shared';
-import { NOW, STEPS, withDefault, type BackupRow, type Session, type ClusterRow } from './state';
+import { NOW, STEPS, nameOf, withDefault, type BackupRow, type Session, type ClusterRow } from './state';
 
 export const SCENARIOS = ['default', 'empty', 'no-versions', 'old-autoscaling', 'unavailable'] as const;
 export type Scenario = (typeof SCENARIOS)[number];
@@ -111,7 +111,15 @@ function addCluster(s: Session, n: number, name: string, status: Cluster['status
     tags: {},
     health: { issues: [] },
     progress: progress(created),
-    resources: { autoscaling_group_id: IDS.other(n * 10 + 1), load_balancer_id: IDS.other(n * 10 + 2), floating_ip_id: IDS.other(n * 10 + 3), data_disk_id: IDS.other(n * 10 + 4) },
+    resources: {
+      autoscaling_group_id: IDS.other(n * 10 + 1),
+      autoscaling_group_name: nameOf(IDS.cluster(n), 'control-plane'),
+      load_balancer_id: IDS.other(n * 10 + 2),
+      load_balancer_name: nameOf(IDS.cluster(n), 'api'),
+      floating_ip_id: IDS.other(n * 10 + 3),
+      data_disk_id: IDS.other(n * 10 + 4),
+      data_disk_name: nameOf(IDS.cluster(n), 'data'),
+    },
     template_id: s.versions.get(version)?.template_id ?? null,
     created_at: ago(created),
     updated_at: ago(Math.max(created - 10, 1)),
@@ -144,6 +152,7 @@ function addGroup(s: Session, n: number, cluster: { id: string; kubernetes_versi
     ovirt_cluster_id: null,
     vnic_profile_id: null,
     autoscaling_group_id: IDS.other(500 + n),
+    autoscaling_group_name: nameOf(cluster.id, `ng-${name}`),
     created_at: ago(created),
     updated_at: ago(created),
     ...o,
@@ -254,7 +263,7 @@ function clusters(s: Session) {
     platform_version: null,
     progress: progress(42, { step: 'ControlPlaneInit', state: 'Running', message: 'The first control plane node has not reported yet' }),
   });
-  addGroup(s, 5, dev, 'workers', 41, [1, 2, 3], { status: 'CREATING', status_reason: 'The API of the cluster is not up yet', autoscaling_group_id: null });
+  addGroup(s, 5, dev, 'workers', 41, [1, 2, 3], { status: 'CREATING', status_reason: 'The API of the cluster is not up yet', autoscaling_group_id: null, autoscaling_group_name: null });
   node(dev, null, 39, { ...starting, bootstrap_state: 'Running', bootstrap_message: 'kubeadm init' });
 
   const failure = 'It took too long: kubeadm init failed: the image registry.k8s.io/kube-apiserver:v1.37.4 is not on the node';

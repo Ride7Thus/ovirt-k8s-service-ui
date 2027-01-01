@@ -9,6 +9,10 @@
  *
  *   UI iframe  --{type: 'k8s-ui:ready'}-->            WebAdmin -> MessageReceived
  *   UI iframe  <--{type: 'k8s-ui:token', token, ...}-- plugin
+ *   UI iframe  --{type: 'k8s-ui:open', place, path, hash}--> WebAdmin -> MessageReceived
+ *
+ * `place` is a history token of WebAdmin. With `path` it is the place of another UI plugin
+ * whose page is on this origin too: once it is loaded, `hash` opens an object in it.
  *
  * Plain ES5 on purpose: it runs inside WebAdmin without a build step.
  */
@@ -64,6 +68,30 @@
     }, isAllowed('*') ? '*' : uiOrigin);
   }
 
+  // the frame of the UI is gone once another place is shown, this one stays
+  function open(msg) {
+    if (typeof msg.place !== 'string' || !msg.place) return;
+    parent.location.hash = '#' + msg.place;
+    if (typeof msg.path !== 'string' || typeof msg.hash !== 'string' || msg.hash.indexOf('#/') !== 0) return;
+    var left = 150;
+    clearInterval(opening);
+    opening = setInterval(function () {
+      var frames = parent.document.getElementsByTagName('iframe');
+      for (var i = 0; i < frames.length; i++) {
+        try {
+          var w = frames[i].contentWindow;
+          if (w.location.pathname === msg.path && w.document.readyState === 'complete') {
+            w.location.hash = msg.hash;
+            left = 0;
+            break;
+          }
+        } catch (e) { /* a page of another origin */ }
+      }
+      if (--left <= 0) clearInterval(opening);
+    }, 100);
+  }
+  var opening;
+
   api.register({
     UiInit: function () {
       var sep = uiUrl.indexOf('?') >= 0 ? '&' : '?';
@@ -80,6 +108,8 @@
       }
       if (msg && (msg.type === 'k8s-ui:ready' || msg.type === 'k8s-ui:token-request')) {
         sendToken(sourceWindow);
+      } else if (msg && msg.type === 'k8s-ui:open') {
+        open(msg);
       }
     }
   });

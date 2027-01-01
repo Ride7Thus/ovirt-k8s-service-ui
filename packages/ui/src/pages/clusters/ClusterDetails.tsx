@@ -6,6 +6,7 @@ import { isNotFound, useBackups, useCluster, useEngine, useNodeGroups, useNodes,
 import { download, formatTime, sizeText } from '../../app/format';
 import { Capacity, ClusterState, Copy, Mono, Muted, TagChips, YesNo } from '../../components/Bits';
 import { DetailsPage, Fields } from '../../components/Details';
+import { addressOf, ExternalLink, target, type Target } from '../../components/External';
 import { useNotify } from '../../components/Notifications';
 import { useT } from '../../i18n';
 import { NodeGroupsTab } from '../nodes/NodeGroups';
@@ -70,13 +71,23 @@ function General({ cluster: c }: { cluster: Cluster }) {
   const { t } = useT();
   const engine = useEngine();
   const provider = useProvider();
-  const named = (id: string, name: string | undefined) => (name ? <span title={id}>{name}</span> : <Mono>{id}</Mono>);
+  // without its name an object of WebAdmin has no address
+  const named = (id: string, name: string | undefined, to: (name: string) => Target) => (name ? <ExternalLink key={id} to={to(name)} id={id}>{name}</ExternalLink> : <Mono>{id}</Mono>);
   const subnet = (id: string) => {
     const s = provider.subnets.get(id);
-    return named(id, s && `${s.name} — ${s.cidr}`);
+    return named(id, s && `${s.name} — ${s.cidr}`, () => target.subnet(id));
   };
   const n = c.network;
-  const idField = (id: string | null, testId: string): ReactNode => (id ? <Copy text={id} testId={testId} /> : <Muted>{t('cluster.notMade')}</Muted>);
+  const r = c.resources;
+  const profile = engine.data?.vnicProfiles.find((p) => p.id === n.vnic_profile_id);
+  const made = (id: string | null, name: string | null | undefined, to: (id: string) => Target, testId: string): ReactNode =>
+    id ? (
+      <ExternalLink to={to(id)} id={id} testId={testId}>
+        {name ?? id}
+      </ExternalLink>
+    ) : (
+      <Muted>{t('cluster.notMade')}</Muted>
+    );
 
   return (
     <Stack hasGutter>
@@ -104,14 +115,14 @@ function General({ cluster: c }: { cluster: Cluster }) {
             ],
             [t('cluster.controlPlane'), `${c.control_plane.replicas === 1 ? `${t('cluster.thin')}, ` : ''}${c.control_plane.replicas} × ${sizeText(c.control_plane, t)}`],
             [t('cluster.nodes'), <Capacity key="n" ready={c.summary.nodes_ready} desired={c.summary.nodes_desired} />],
-            [t('cluster.ovirtCluster'), c.ovirt_cluster_id ? named(c.ovirt_cluster_id, engine.names.get(c.ovirt_cluster_id)) : t('cluster.ofTemplate')],
-            [t('cluster.vnicProfile'), named(n.vnic_profile_id, engine.names.get(n.vnic_profile_id))],
+            [t('cluster.ovirtCluster'), c.ovirt_cluster_id ? named(c.ovirt_cluster_id, engine.names.get(c.ovirt_cluster_id), target.ovirtCluster) : t('cluster.ofTemplate')],
+            [t('cluster.vnicProfile'), named(n.vnic_profile_id, profile?.name, () => target.vnicProfile(profile!))],
             [t('cluster.subnet'), subnet(n.subnet_id)],
             [t('cluster.vipSubnet'), n.vip_subnet_id ? subnet(n.vip_subnet_id) : t('cluster.asNodes')],
-            [t('cluster.externalNetwork'), named(n.external_network_id, provider.networks.get(n.external_network_id)?.name)],
+            [t('cluster.externalNetwork'), named(n.external_network_id, provider.networks.get(n.external_network_id)?.name, () => target.network(n.external_network_id))],
             [t('cluster.podCidr'), <Mono key="pc">{n.pod_cidr}</Mono>],
             [t('cluster.serviceCidr'), <Mono key="sc">{n.service_cidr}</Mono>],
-            [t('cluster.sshKeys'), c.ssh_authorized_keys.length ? <span key="ssh">{c.ssh_authorized_keys.map((k, i) => <div key={i}>{keyTitle(k)}</div>)}</span> : t('cluster.noSshKeys')],
+            [t('cluster.sshKeys'), c.ssh_authorized_keys.length ? <SshKeys key="ssh" keys={c.ssh_authorized_keys} /> : t('cluster.noSshKeys')],
             [t('cluster.tags'), <TagChips key="t" tags={c.tags} />],
             [t('cluster.protection'), <YesNo key="p" value={c.deletion_protection} />],
             [t('common.createdAt'), formatTime(c.created_at)],
@@ -126,10 +137,10 @@ function General({ cluster: c }: { cluster: Cluster }) {
             <Fields
               columns={1}
               items={[
-                [t('cluster.asgId'), idField(c.resources.autoscaling_group_id, 'asg-id')],
-                [t('cluster.lbId'), idField(c.resources.load_balancer_id, 'lb-id')],
-                [t('cluster.fipId'), idField(c.resources.floating_ip_id, 'fip-id')],
-                [t('cluster.dataDisk'), idField(c.resources.data_disk_id, 'data-disk-id')],
+                [t('cluster.asgId'), made(r.autoscaling_group_id, r.autoscaling_group_name, target.autoscalingGroup, 'asg-id')],
+                [t('cluster.lbId'), made(r.load_balancer_id, r.load_balancer_name, target.loadBalancer, 'lb-id')],
+                [t('cluster.fipId'), made(r.floating_ip_id, addressOf(c), target.floatingIp, 'fip-id')],
+                [t('cluster.dataDisk'), made(r.data_disk_id, r.data_disk_name, (id) => target.disk(r.data_disk_name ?? id), 'data-disk-id')],
               ]}
             />
           </CardBody>
@@ -139,8 +150,22 @@ function General({ cluster: c }: { cluster: Cluster }) {
   );
 }
 
-/** "ssh-ed25519 …HR4f admin@example": enough to know the key by. */
-function keyTitle(key: string): string {
-  const [type, data = '', ...comment] = key.split(/\s+/);
-  return [type, `…${data.slice(-8)}`, ...comment].join(' ');
+/** The keys are long and seldom looked at: shown when asked for. */
+function SshKeys({ keys }: { keys: string[] }) {
+  const { t } = useT();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button variant="link" isInline onClick={() => setOpen(!open)} aria-expanded={open} data-testid="ssh-keys-toggle">
+        {open ? t('cluster.hideKeys') : keys.length === 1 ? t('cluster.showKey') : t('cluster.showKeys', { n: keys.length })}
+      </Button>
+      {open && (
+        <div className="k8s-ssh-keys" data-testid="ssh-keys">
+          {keys.map((k, i) => (
+            <Copy key={i} text={k} />
+          ))}
+        </div>
+      )}
+    </>
+  );
 }

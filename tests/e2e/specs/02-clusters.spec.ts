@@ -150,7 +150,7 @@ test.describe('Clusters', () => {
     const [file] = await Promise.all([page.waitForEvent('download'), d.getByTestId('dialog-ok').click()]);
     expect(file.suggestedFilename()).toBe('prod.kubeconfig');
     expect(readFileSync(await file.path(), 'utf8')).toContain(KUBECONFIG_SECRET);
-    await expect(d.getByTestId('kubeconfig-done')).toContainText('Valid until 2026-12-28 20:00.');
+    await expect(d.getByTestId('kubeconfig-done')).toContainText(/Valid until Dec 28, 2026, 8:00\sPM\./);
     await expect(d.getByRole('textbox')).toHaveCount(0);
     await expect(d).toContainText('kubectl --kubeconfig prod.kubeconfig get nodes');
     await shot(page, S, '10-kubeconfig-saved');

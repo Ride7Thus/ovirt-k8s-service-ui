@@ -69,3 +69,26 @@
 .pf-v5-c-modal-box__body > :last-child {
   margin-bottom: 8px;
 }
+
+/* the last events on the dashboard */
+.k8s-live-events {
+  max-height: 420px;
+  overflow-y: auto;
+  font-size: 12px;
+}
+.k8s-live-events > li {
+  padding: 6px 0;
+  border-bottom: 1px solid #e5e5e5;
+}
+.k8s-live-event-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.k8s-live-event-head > :last-child {
+  white-space: nowrap;
+}
+.k8s-ssh-keys {
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}

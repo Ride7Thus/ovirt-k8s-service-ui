@@ -7,6 +7,7 @@ import { useApi } from '../app/auth';
 import { keys, useApiMutation, useClusters, useEngine, useInfo, useVersions } from '../app/data';
 import { problemText } from '../app/format';
 import { Mono, Tag } from '../components/Bits';
+import { ExternalLink, target } from '../components/External';
 import { ConfirmRemove, FormModal } from '../components/Dialogs';
 import { fieldError, fieldHelp, ItemSelect, Narrow, TextField } from '../components/fields';
 import { PageHeader } from '../components/PageHeader';
@@ -61,7 +62,7 @@ export function Versions() {
             { key: 'version', title: t('common.version'), render: (v) => v.version.version, sort: (v) => order(v.version.version) },
             { key: 'os', title: t('cluster.os'), render: (v) => (v.version.default_os === v.os && v.version.images.length > 1 ? `${v.os} (${t('version.default')})` : v.os), sort: (v) => v.os },
             { key: 'patch', title: t('version.patch'), render: (v) => v.patch },
-            { key: 'template', title: t('version.template'), render: (v) => (engine.names.has(v.template_id) ? <span title={v.template_id}>{engine.names.get(v.template_id)}</span> : <Mono>{v.template_id}</Mono>), sort: (v) => engine.names.get(v.template_id) ?? v.template_id },
+            { key: 'template', title: t('version.template'), render: (v) => (engine.names.has(v.template_id) ? <ExternalLink to={target.template(engine.names.get(v.template_id)!)} id={v.template_id}>{engine.names.get(v.template_id)}</ExternalLink> : <Mono>{v.template_id}</Mono>), sort: (v) => engine.names.get(v.template_id) ?? v.template_id },
             { key: 'status', title: t('common.status'), render: (v) => <Tag color={v.version.status === 'available' ? 'green' : 'orange'}>{t(`version.${v.version.status}`)}</Tag>, sort: (v) => v.version.status },
             {
               key: 'clusters',

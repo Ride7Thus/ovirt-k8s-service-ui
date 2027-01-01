@@ -5,9 +5,9 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { Cluster, ClusterStatus } from '@k8s-ui/shared';
 import { useCapabilities } from '../app/capabilities';
-import { useClusters, useInfo, useVersions } from '../app/data';
+import { useAllEvents, useClusters, useInfo, useVersions } from '../app/data';
 import { duration, formatTime, issueTitle, secondsSince } from '../app/format';
-import { Capacity, ClusterState, NameLink, UpDown } from '../components/Bits';
+import { Capacity, ClusterState, Muted, NameLink, UpDown } from '../components/Bits';
 import { PageHeader } from '../components/PageHeader';
 import { ResourceList } from '../components/ResourceList';
 import { ErrorAlert } from '../components/States';
@@ -54,6 +54,43 @@ function useAttention(): ReactNode[] {
     if (c.status !== 'DELETING' && deprecated.has(c.kubernetes_version)) line('/versions', c.name, t('dash.deprecated', { version: c.kubernetes_version }));
   }
   return lines;
+}
+
+const LIVE_EVENTS = 30;
+
+/** What happens in the clusters, the newest first. */
+function LiveEvents({ clusters }: { clusters: Cluster[] }) {
+  const { t } = useT();
+  const events = useAllEvents(LIVE_EVENTS);
+  const names = new Map(clusters.map((c) => [c.id, c.name]));
+  return (
+    <Card isCompact data-testid="dash-events">
+      <CardTitle>{t('dash.events')}</CardTitle>
+      <CardBody>
+        {events.error != null && !events.data ? (
+          <ErrorAlert error={events.error} onRetry={() => events.refetch()} />
+        ) : !events.data ? (
+          t('common.loading')
+        ) : events.data.length === 0 ? (
+          <Muted>{t('event.empty')}</Muted>
+        ) : (
+          <List isPlain className="k8s-live-events" tabIndex={0} aria-label={t('dash.events')}>
+            {events.data.map((e, i) => (
+              <ListItem key={`${e.time}-${e.cluster_id}-${e.reason}-${i}`} data-type={e.type}>
+                <div className="k8s-live-event-head">
+                  <span>
+                    {e.type === 'Warning' && <ExclamationTriangleIcon className="k8s-status-warn" aria-label={e.type} />} <NameLink to={`/clusters/${e.cluster_id}/events`}>{names.get(e.cluster_id) ?? e.cluster_id}</NameLink> · {e.reason}
+                  </span>
+                  <Muted>{formatTime(e.time)}</Muted>
+                </div>
+                <div>{e.message}</div>
+              </ListItem>
+            ))}
+          </List>
+        )}
+      </CardBody>
+    </Card>
+  );
 }
 
 export function Dashboard() {
@@ -172,6 +209,9 @@ export function Dashboard() {
                   )}
                 </CardBody>
               </Card>
+              <div style={{ marginTop: 16 }}>
+                <LiveEvents clusters={cs} />
+              </div>
             </GridItem>
           </Grid>
         )}

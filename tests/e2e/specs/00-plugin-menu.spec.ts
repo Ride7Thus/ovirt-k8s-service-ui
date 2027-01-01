@@ -1,3 +1,4 @@
+import { IDS } from '@k8s-ui/mock-backend';
 import { expect, shot, test } from '../helpers/fixtures';
 import { expire, newSession } from '../helpers/mock';
 
@@ -33,6 +34,33 @@ test.describe('WebAdmin integration: Compute -> Kubernetes', () => {
     await expect(frame.getByTestId('page-title')).toHaveText('Clusters');
     await expect(frame.getByTestId('list-clusters')).toContainText('prod');
     await shot(page, S, '03-clusters-embedded');
+  });
+
+  test('opens the objects of WebAdmin and of the UIs of the neighbours in their places', { tag: '@browsers' }, async ({ page, openWebAdmin }) => {
+    await openWebAdmin({ place: 'kubernetes' });
+    const frame = page.frameLocator('[data-testid="place-kubernetes"]');
+    const cluster = async (tab: string) => {
+      await page.evaluate(() => void (location.hash = '#kubernetes'));
+      await frame.getByTestId('k8s-nav').getByRole('link', { name: 'Clusters' }).click();
+      await frame.getByTestId('list-clusters').getByRole('link', { name: 'prod' }).click();
+      await frame.getByTestId(`tab-${tab}`).click();
+    };
+    await cluster('nodes');
+    const node = frame.getByTestId('list-nodes').locator('a[href*="#vms;search="]').first();
+    const name = await node.innerText();
+    await node.click();
+    await expect(page).toHaveURL(new RegExp(`#vms;search=${name}$`));
+    await expect(page.getByTestId('place-kubernetes')).toHaveCount(0);
+
+    for (const [testId, place, hash] of [
+      ['asg-id', 'autoscaling', `#/groups/${IDS.other(11)}`],
+      ['lb-id', 'ovn', `#/load-balancers/${IDS.other(12)}`],
+    ]) {
+      await cluster('general');
+      await frame.getByTestId(testId).click();
+      await expect(page).toHaveURL(new RegExp(`#${place}$`));
+      await expect(page.frameLocator(`[data-testid="place-${place}"]`).locator('body')).toHaveAttribute('data-hash', hash);
+    }
   });
 
   test('uses the WebAdmin locale', async ({ page, openWebAdmin }) => {

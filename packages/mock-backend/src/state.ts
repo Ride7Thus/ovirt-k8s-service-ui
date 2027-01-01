@@ -60,8 +60,10 @@ export const STEPS: ClusterStep['step'][] = [
 export type ClusterRow = Omit<Cluster, 'summary' | 'upgrade_available'> & { template_id: string | null };
 type GroupRow = Omit<NodeGroup, 'nodes_ready' | 'upgrade_available'> & { template_id: string };
 export type NodeRow = Node & { cluster_id: string };
-export type EventRow = ClusterEvent & { cluster_id: string };
 export type BackupRow = Backup & { cluster_id: string; template_id: string };
+
+/** how the service names the objects it makes */
+export const nameOf = (cluster: string, what: string) => `ovks-${cluster.slice(0, 8)}-${what}`;
 
 /** `patch` and `template_id` of a version are those of its default image. */
 export function withDefault(v: Pick<KubernetesVersion, 'version' | 'status' | 'default_os' | 'images'>): KubernetesVersion {
@@ -82,7 +84,7 @@ export class Session {
   /** the backup a cluster goes back to, and the VM that has the data before */
   readonly restoring = new Map<string, { backup: string; vm?: string }>();
   /** oldest first */
-  events: EventRow[] = [];
+  events: ClusterEvent[] = [];
   info: Info;
   readonly engine = {
     clusters: [] as EngineItem[],
@@ -224,6 +226,7 @@ export class Session {
     switch (step.step) {
       case 'LoadBalancer':
         c.resources.load_balancer_id = this.id();
+        c.resources.load_balancer_name = nameOf(c.id, 'api');
         break;
       case 'FloatingIP':
         c.resources.floating_ip_id = this.id();
@@ -231,7 +234,9 @@ export class Session {
         break;
       case 'ControlPlaneGroup':
         c.resources.autoscaling_group_id = this.id();
+        c.resources.autoscaling_group_name = nameOf(c.id, 'control-plane');
         c.resources.data_disk_id = this.id();
+        c.resources.data_disk_name = nameOf(c.id, 'data');
         c.template_id = this.imageOf(c)?.template_id ?? null;
         this.addNode(c, null, { bootstrap_state: 'Waiting', lifecycle_state: 'Pending:Wait', kubernetes_ready: false, kubelet_version: null });
         break;
@@ -266,6 +271,7 @@ export class Session {
       if (restore) {
         this.restoring.delete(c.id);
         c.resources.data_disk_id = this.id();
+        c.resources.data_disk_name = nameOf(c.id, 'data-1');
         this.event(c.id, 'ClusterRestored', `The cluster has the data of the backup and runs Kubernetes ${c.platform_version}`);
       } else this.event(c.id, 'ClusterUpgraded', `The control plane runs Kubernetes ${c.platform_version}`);
     }
@@ -323,6 +329,7 @@ export class Session {
     // a group with a problem stays as the seed has it
     if (g.status === 'DEGRADED' || g.status === 'FAILED') return;
     g.autoscaling_group_id ??= this.id();
+    g.autoscaling_group_name ??= nameOf(c.id, `ng-${g.name}`);
     const starting = nodes.find((n) => !n.kubernetes_ready);
     const outdated = g.status === 'UPDATING' && nodes.find((n) => n.kubelet_version !== `v${g.platform_version}`);
     if (starting) Object.assign(starting, { bootstrap_state: 'Ready', lifecycle_state: 'InService', kubernetes_ready: true, bootstrap_message: null, kubelet_version: `v${g.platform_version}` });

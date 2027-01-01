@@ -3,7 +3,8 @@ import { useState } from 'react';
 import type { Cluster, Node } from '@k8s-ui/shared';
 import { useNodeGroups, useNodes, useRefreshCluster } from '../../app/data';
 import { formatTime } from '../../app/format';
-import { Copy, LifecycleLabel, Mono, Muted, NodeState } from '../../components/Bits';
+import { LifecycleLabel, Mono, Muted, NameLink, NodeState } from '../../components/Bits';
+import { ExternalLink, target } from '../../components/External';
 import { ResourceList, type Column } from '../../components/ResourceList';
 import { useT } from '../../i18n';
 
@@ -19,14 +20,13 @@ export function NodesTab({ cluster }: { cluster: Cluster }) {
   const rows = nodes.data?.filter((n) => !filter || (filter === 'control-plane' ? n.role === 'control-plane' : n.node_group_id === filter));
 
   const columns: Column<Node>[] = [
-    { key: 'name', title: t('common.name'), render: (n) => n.name, sort: (n) => n.name, nowrap: true },
+    { key: 'name', title: t('common.name'), render: (n) => <ExternalLink to={target.vm(n.name)} id={n.vm_id}>{n.name}</ExternalLink>, sort: (n) => n.name, nowrap: true },
     { key: 'role', title: t('node.role'), render: (n) => n.role, sort: (n) => n.role, nowrap: true },
-    { key: 'group', title: t('node.group'), render: (n) => groupName(n) || <Muted>—</Muted>, sort: groupName },
+    { key: 'group', title: t('node.group'), render: (n) => (n.node_group_id ? <NameLink to={`/clusters/${cluster.id}/node-groups`}>{groupName(n)}</NameLink> : <Muted>—</Muted>), sort: groupName },
     { key: 'lifecycle', title: t('node.lifecycle'), render: (n) => <LifecycleLabel state={n.lifecycle_state} />, sort: (n) => n.lifecycle_state },
     { key: 'kubernetes', title: 'Kubernetes', render: (n) => <NodeState node={n} />, sort: (n) => (n.kubernetes_ready ? 'Ready' : n.bootstrap_state), width: 25 },
     { key: 'kubelet', title: t('node.kubelet'), render: (n) => n.kubelet_version ?? <Muted>—</Muted>, sort: (n) => n.kubelet_version },
     { key: 'ip', title: t('node.ip'), render: (n) => (n.internal_ip ? <Mono>{n.internal_ip}</Mono> : <Muted>—</Muted>), sort: (n) => n.internal_ip },
-    { key: 'vm', title: t('node.vm'), render: (n) => <Copy text={n.vm_id} />, nowrap: true },
     { key: 'created', title: t('common.createdAt'), render: (n) => formatTime(n.created_at), sort: (n) => n.created_at, nowrap: true },
   ];
   return (

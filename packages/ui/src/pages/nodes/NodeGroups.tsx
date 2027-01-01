@@ -5,8 +5,9 @@ import type { Cluster, KubernetesVersion, NodeGroup } from '@k8s-ui/shared';
 import { useApi } from '../../app/auth';
 import { keys, useApiMutation, useInfo, useNodeGroups, useNodes, useRefreshCluster, useVersions } from '../../app/data';
 import { sizeText } from '../../app/format';
-import { Capacity, StatusLabel, Tag, TagChips } from '../../components/Bits';
+import { Capacity, Muted, StatusLabel, Tag, TagChips } from '../../components/Bits';
 import { Fields } from '../../components/Details';
+import { ExternalLink, target } from '../../components/External';
 import { ConfirmRemove, FormModal } from '../../components/Dialogs';
 import { fieldError, fieldHelp } from '../../components/fields';
 import { ResourceList, type Column } from '../../components/ResourceList';
@@ -81,6 +82,12 @@ export function NodeGroupsTab({ cluster }: { cluster: Cluster }) {
       ),
       sort: (g) => `${g.os} ${g.platform_version}`,
       nowrap: true,
+    },
+    {
+      key: 'asg',
+      title: t('cluster.asgId'),
+      render: (g) => (g.autoscaling_group_id ? <ExternalLink to={target.autoscalingGroup(g.autoscaling_group_id)} id={g.autoscaling_group_id}>{g.autoscaling_group_name ?? g.autoscaling_group_id}</ExternalLink> : <Muted>—</Muted>),
+      sort: (g) => g.autoscaling_group_name,
     },
     { key: 'size', title: t('group.size'), render: (g) => sizeText(g, t), sort: (g) => g.cpu, nowrap: true },
     { key: 'labels', title: t('group.labels'), render: (g) => <TagChips tags={g.labels} /> },

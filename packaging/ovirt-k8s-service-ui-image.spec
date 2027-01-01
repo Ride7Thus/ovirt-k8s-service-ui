@@ -63,5 +63,8 @@ fi
 %{_datadir}/%{service}/image.tar
 
 %changelog
+* Fri Jan 01 2027 Ride7Thus - 0.1.1-1
+- The web UI 0.1.1
+
 * Mon Dec 28 2026 Ride7Thus - 0.1.0-1
 - Container image of ovirt-k8s-service-ui for offline installation

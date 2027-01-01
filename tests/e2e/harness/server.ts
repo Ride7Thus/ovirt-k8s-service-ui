@@ -2,6 +2,7 @@
 //   /ovirt-engine/webadmin/                                fake WebAdmin (webadmin.html)
 //   /ovirt-engine/webadmin/plugin/KubernetesPlugin/*      plugin/kubernetes-resources/* (the real plugin)
 //   /ovirt-engine/webadmin/harness/kubernetes.json        plugin/kubernetes.json (descriptor + config)
+//   /ovirt-autoscaling-ui/, /ovirt-provider-ovn-ui/        a stand-in for the UIs of the neighbours
 //   /ovirt-k8s-service-ui/*                                -> BFF (ProxyPass, prefix stripped)
 import { createReadStream, existsSync, readFileSync } from 'node:fs';
 import { createServer, request as httpRequest } from 'node:http';
@@ -46,6 +47,13 @@ createServer((req, res) => {
   if (p.startsWith(pluginPrefix)) {
     const rel = normalize(p.slice(pluginPrefix.length)).replace(/^(\.\.[/\\])+/, '');
     return sendFile(res, join(root, 'plugin/kubernetes-resources', rel));
+  }
+  // the UIs of the neighbours: a page that tells its address
+  const neighbour = /^\/(ovirt-autoscaling-ui|ovirt-provider-ovn-ui)\/(healthz)?$/.exec(p);
+  if (neighbour) {
+    res.writeHead(200, { 'content-type': neighbour[2] ? 'application/json' : TYPES['.html'] });
+    res.end(neighbour[2] ? '{"ok":true}' : `<h1>${neighbour[1]}</h1><script>const show = () => (document.body.dataset.hash = location.hash); onhashchange = show; show();</script>`);
+    return;
   }
   const uiPrefix = '/ovirt-k8s-service-ui';
   if (p === uiPrefix) {

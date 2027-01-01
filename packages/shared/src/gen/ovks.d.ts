@@ -308,6 +308,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The events of all clusters, the newest first */
+        get: operations["listAllEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/clusters/{cluster_id}/node-groups": {
         parameters: {
             query?: never;
@@ -882,10 +899,13 @@ export interface components {
         /** @description The objects of the cluster in the other services; null until they are created */
         ClusterResources: {
             autoscaling_group_id: string | null;
+            autoscaling_group_name: string | null;
             load_balancer_id: string | null;
+            load_balancer_name: string | null;
             floating_ip_id: string | null;
             /** @description The disk of the engine with all data of the cluster (etcd); it outlives the control plane VM */
             data_disk_id: string | null;
+            data_disk_name: string | null;
         };
         Backup: {
             /** Format: uuid */
@@ -960,6 +980,8 @@ export interface components {
             created_at: string;
         };
         Event: {
+            /** Format: uuid */
+            cluster_id: string;
             /** Format: date-time */
             time: string;
             /** @enum {string} */
@@ -1091,6 +1113,7 @@ export interface components {
             /** Format: uuid */
             vnic_profile_id: string | null;
             autoscaling_group_id: string | null;
+            autoscaling_group_name: string | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -1975,6 +1998,32 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["OtherError"];
+        };
+    };
+    listAllEvents: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Event"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             422: components["responses"]["Invalid"];
             default: components["responses"]["OtherError"];
         };

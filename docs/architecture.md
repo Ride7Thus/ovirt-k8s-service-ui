@@ -34,6 +34,12 @@ WebAdmin ──iframe──> /ovirt-k8s-service-ui/ (Apache ProxyPass) ──> B
 4. The UI sends the token as `X-Auth-Token`; on a 401 it asks again with
    `k8s-ui:token-request`, and with another token it reads everything again. A
    403 is about the role of the user: another token would not help.
+5. A link to an object outside of this UI posts `k8s-ui:open` with the place of
+   WebAdmin (`place`) and, for the UIs of ovirt-autoscaling and
+   ovirt-provider-ovn, the path and the hash of the page (`path`, `hash`). The
+   plugin opens the place and sets the hash of the iframe that appears there.
+   The `href` of the same link is for a new tab and for the standalone UI. A
+   name is plain text when the UI behind it does not answer on `healthz`.
 
 Standalone (no `embedded=1`) the UI shows a login form and calls
 `POST /v1/tokens`; the token stays in `sessionStorage` (`k8s-ui.token`).

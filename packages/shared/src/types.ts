@@ -49,6 +49,8 @@ export interface EngineItem {
 export interface EngineVnicProfile extends EngineItem {
   /** name of its network: all the engine and ovirt-provider-ovn have in common */
   network?: string;
+  /** name of its data center: a profile of another one may have the same name */
+  dataCenter?: string;
 }
 
 export interface EngineTemplate extends EngineItem {
