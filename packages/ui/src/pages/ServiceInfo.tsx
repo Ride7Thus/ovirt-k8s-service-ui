@@ -1,8 +1,9 @@
 // Service info: ovirt-k8s-service (GET /v1/info) with the services it needs, this UI, and what
 // the UI reads by itself: the lists of the engine and of ovirt-provider-ovn.
-import { Alert, Card, CardBody, CardTitle, Grid, GridItem, PageSection } from '@patternfly/react-core';
+import { Card, CardBody, CardTitle, Grid, GridItem, PageSection } from '@patternfly/react-core';
 import type { ReactNode } from 'react';
 import { errorMessage, type Dependency } from '@k8s-ui/shared';
+import { Alert } from '../components/Alert';
 import { useCapabilities } from '../app/capabilities';
 import { useEngine, useInfo, useProvider } from '../app/data';
 import { formatTime } from '../app/format';

@@ -1,8 +1,9 @@
 // What stands above the fields of a cluster: how far its creation is, and its problems.
-import { Alert, Stack, StackItem } from '@patternfly/react-core';
+import { Stack, StackItem } from '@patternfly/react-core';
 import { CheckCircleIcon, ExclamationCircleIcon, InProgressIcon, MinusIcon, OutlinedClockIcon } from '@patternfly/react-icons';
 import type { ReactNode } from 'react';
 import type { Cluster, ClusterStep, HealthIssue } from '@k8s-ui/shared';
+import { Alert } from '../../components/Alert';
 import { duration, issueTitle, known, stepSeconds } from '../../app/format';
 import { NameLink } from '../../components/Bits';
 import { ResourceIds } from '../../components/External';

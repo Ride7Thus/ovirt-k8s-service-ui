@@ -1,5 +1,6 @@
-import { Alert, AlertActionLink, Bullseye, Spinner } from '@patternfly/react-core';
+import { AlertActionLink, Bullseye, Spinner } from '@patternfly/react-core';
 import { ApiError, errorMessage } from '@k8s-ui/shared';
+import { Alert } from './Alert';
 import { useT } from '../i18n';
 
 export function Loading() {

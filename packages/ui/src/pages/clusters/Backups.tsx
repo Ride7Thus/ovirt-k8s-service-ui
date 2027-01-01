@@ -1,7 +1,8 @@
 // The backups of a cluster: all objects of its Kubernetes API, not the data on persistent volumes.
-import { Alert, Button, List, ListItem, TextInput } from '@patternfly/react-core';
+import { Button, List, ListItem, TextInput } from '@patternfly/react-core';
 import { useState } from 'react';
 import { compareVersions, type Backup, type Cluster } from '@k8s-ui/shared';
+import { Alert } from '../../components/Alert';
 import { useApi } from '../../app/auth';
 import { keys, useApiMutation, useBackups, useNodeGroups, useRefreshCluster } from '../../app/data';
 import { formatTime, isApiUp, mibText } from '../../app/format';

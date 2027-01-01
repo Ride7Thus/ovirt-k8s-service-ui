@@ -1,5 +1,5 @@
 // "Create cluster": the cluster and, unless it is turned off, its first node group.
-import { Alert, Checkbox, CodeBlock, CodeBlockCode, ExpandableSection, Form, FormGroup, FormSelect, FormSelectOption, Modal, ModalVariant, Radio, ToggleGroup, ToggleGroupItem, Wizard, WizardHeader, WizardStep } from '@patternfly/react-core';
+import { Checkbox, CodeBlock, CodeBlockCode, ExpandableSection, Form, FormGroup, FormSelect, FormSelectOption, Modal, ModalVariant, Radio, ToggleGroup, ToggleGroupItem, Wizard, WizardHeader, WizardStep } from '@patternfly/react-core';
 import { useState, type ReactNode } from 'react';
 import { stringify } from 'yaml';
 import {
@@ -20,6 +20,7 @@ import {
   type ProviderRouter,
   type ProviderSubnet,
 } from '@k8s-ui/shared';
+import { Alert } from '../../components/Alert';
 import { useApi } from '../../app/auth';
 import { keys, useApiMutation, useClusters, useEngine, useInfo, useProvider, useVersions } from '../../app/data';
 import { problemText, sizeText } from '../../app/format';

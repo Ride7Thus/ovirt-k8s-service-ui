@@ -24,6 +24,9 @@ test.describe('Russian', () => {
 
     await page.getByTestId('link-prod').click();
     await expect(page.getByTestId('issue-NodeIdentityRejected')).toContainText('Сервис не признал ВМ узлом');
+    // the kind of a message is only for screen readers
+    await expect(page.getByTestId('issue-NodeIdentityRejected')).toContainText('Предупреждение:');
+    await expect(page.locator('body')).not.toContainText(/(Warning|Info|Danger|Success) alert/);
     await shot(page, S, '05-general');
     await page.getByTestId('tab-node-groups').click();
     await expect(page.getByTestId('list-node-groups')).toContainText('Не хватает узлов');

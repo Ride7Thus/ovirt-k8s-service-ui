@@ -1,7 +1,8 @@
-import { Alert, Button, Checkbox, FormGroup, NumberInput } from '@patternfly/react-core';
+import { Button, Checkbox, FormGroup, NumberInput } from '@patternfly/react-core';
 import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import type { Cluster, KubernetesVersion, NodeGroup } from '@k8s-ui/shared';
+import { Alert } from '../../components/Alert';
 import { useApi } from '../../app/auth';
 import { keys, useApiMutation, useInfo, useNodeGroups, useNodes, useRefreshCluster, useVersions } from '../../app/data';
 import { sizeText } from '../../app/format';

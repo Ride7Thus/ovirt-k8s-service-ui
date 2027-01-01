@@ -1,8 +1,9 @@
 // The catalog of Kubernetes versions: which template of oVirt the nodes start from, by the version
 // and the operating system. A row is an image; the status is that of the whole version.
-import { Alert, Button, Checkbox, FormGroup, FormSelect, FormSelectOption, PageSection } from '@patternfly/react-core';
+import { Button, Checkbox, FormGroup, FormSelect, FormSelectOption, PageSection } from '@patternfly/react-core';
 import { useState } from 'react';
 import { checkOs, checkPatch, checkUuid, checkVersion, type KubernetesVersion, type KubernetesVersionUpdate, type NodeImage } from '@k8s-ui/shared';
+import { Alert } from '../components/Alert';
 import { useApi } from '../app/auth';
 import { keys, useApiMutation, useClusters, useEngine, useInfo, useVersions } from '../app/data';
 import { problemText } from '../app/format';

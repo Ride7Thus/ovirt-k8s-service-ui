@@ -1,7 +1,8 @@
-import { Alert, Button, PageSection } from '@patternfly/react-core';
+import { Button, PageSection } from '@patternfly/react-core';
 import { useState, type ReactNode } from 'react';
 import { Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 import type { Cluster } from '@k8s-ui/shared';
+import { Alert } from '../../components/Alert';
 import { useClusters, useInfo, useVersions } from '../../app/data';
 import { formatTime, isApiUp } from '../../app/format';
 import { Capacity, ClusterState, Copy, Muted, NameLink, Tag } from '../../components/Bits';

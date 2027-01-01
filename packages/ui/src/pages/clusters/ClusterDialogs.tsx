@@ -1,8 +1,9 @@
 // The dialogs of a cluster: edit, remove, kubeconfig.
-import { Alert, AlertActionLink, Button, Checkbox, FormGroup, FormSelect, FormSelectOption, List, ListItem, Modal, ModalVariant, TextInput } from '@patternfly/react-core';
+import { AlertActionLink, Button, Checkbox, FormGroup, FormSelect, FormSelectOption, List, ListItem, Modal, ModalVariant, TextInput } from '@patternfly/react-core';
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { checkTags, sshKeys, type Cluster, type ClusterUpdate } from '@k8s-ui/shared';
+import { Alert } from '../../components/Alert';
 import { useApi } from '../../app/auth';
 import { keys, useApiMutation, useNodes, useVersions } from '../../app/data';
 import { download, formatTime, problemText } from '../../app/format';
