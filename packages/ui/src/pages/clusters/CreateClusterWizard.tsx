@@ -26,7 +26,8 @@ import { keys, useApiMutation, useClusters, useEngine, useInfo, useProvider, use
 import { problemText, sizeText } from '../../app/format';
 import { Mono, TagChips, YesNo } from '../../components/Bits';
 import { Fields } from '../../components/Details';
-import { fieldError, fieldHelp, fieldWarning, ItemSelect, Narrow, NumberField, SshKeysField, TextField } from '../../components/fields';
+import { fieldError, fieldWarning, ItemSelect, Narrow, NumberField, SshKeysField, TextField } from '../../components/fields';
+import { hint, Hinted } from '../../components/Hint';
 import { ErrorAlert } from '../../components/States';
 import { TagsEditor, type TagRow } from '../../components/TagsEditor';
 import { useT } from '../../i18n';
@@ -278,7 +279,7 @@ export function CreateClusterWizard({ onClose, onCreated }: { onClose: () => voi
     </WizardStep>
   );
 
-  const errorOr = (k: keyof ClusterForm, help?: ReactNode) => (shown(k) ? fieldError(shown(k), k) : help ? fieldHelp(help) : null);
+  const errorOf = (k: keyof ClusterForm) => (shown(k) ? fieldError(shown(k), k) : null);
 
   const details = (
     <>
@@ -294,9 +295,9 @@ export function CreateClusterWizard({ onClose, onCreated }: { onClose: () => voi
             ))}
           </FormSelect>
         </Narrow>
-        {errorOr('version')}
+        {errorOf('version')}
       </FormGroup>
-      <FormGroup label={t('cluster.os')} fieldId="wiz-os" isRequired>
+      <FormGroup label={t('cluster.os')} labelIcon={hint(t('wizard.osHelp'))} fieldId="wiz-os" isRequired>
         <Narrow width={240}>
           <FormSelect id="wiz-os" value={os} onChange={(_e, v) => set({ os: v })}>
             {(chosen?.images ?? []).map((i) => (
@@ -304,18 +305,20 @@ export function CreateClusterWizard({ onClose, onCreated }: { onClose: () => voi
             ))}
           </FormSelect>
         </Narrow>
-        {errorOr('os', t('wizard.osHelp'))}
+        {errorOf('os')}
       </FormGroup>
-      <FormGroup label={t('cluster.ovirtCluster')} fieldId="wiz-ovirt-cluster">
+      <FormGroup label={t('cluster.ovirtCluster')} labelIcon={hint(t('wizard.ovirtClusterHelp'))} fieldId="wiz-ovirt-cluster">
         <ItemSelect id="wiz-ovirt-cluster" value={f.ovirtCluster} onChange={(ovirtCluster) => set({ ovirtCluster })} items={engine.data?.clusters ?? []} available={engine.has('clusters')} loading={engine.isLoading} empty={t('cluster.ofTemplate')} />
-        {errorOr('ovirtCluster', t('wizard.ovirtClusterHelp'))}
+        {errorOf('ovirtCluster')}
       </FormGroup>
       <FormGroup fieldId="wiz-protection">
-        <Checkbox id="wiz-protection" label={t('cluster.protection')} description={t('cluster.protectionHelp')} isChecked={f.protect} onChange={(_e, protect) => set({ protect })} />
+        <Hinted text={t('cluster.protectionHelp')}>
+          <Checkbox id="wiz-protection" label={t('cluster.protection')} isChecked={f.protect} onChange={(_e, protect) => set({ protect })} />
+        </Hinted>
       </FormGroup>
       <FormGroup label={t('cluster.tags')} role="group" fieldId="wiz-tags">
         <TagsEditor id="wiz-tags" rows={f.tags} onChange={(rows) => set({ tags: rows })} errorRow={tags.row} addLabel={t('pairs.addTag')} />
-        {errorOr('tags')}
+        {errorOf('tags')}
       </FormGroup>
     </>
   );
@@ -344,7 +347,7 @@ export function CreateClusterWizard({ onClose, onCreated }: { onClose: () => voi
           empty={t('wizard.choose')}
           label={engine.profileLabel}
         />
-        {errorOr('vnic')}
+        {errorOf('vnic')}
       </FormGroup>
       <FormGroup label={t('cluster.subnet')} fieldId="wiz-subnet" role={provider.available ? 'radiogroup' : undefined} isRequired>
         {!provider.available ? (
@@ -376,10 +379,10 @@ export function CreateClusterWizard({ onClose, onCreated }: { onClose: () => voi
             )}
           </>
         )}
-        {errorOr('subnet')}
+        {errorOf('subnet')}
         {profile?.network && subnet && !inNetwork(subnet) ? fieldWarning(t('wizard.networkMismatch', { profile: profile.network, subnet: subnet.network }), 'network') : null}
       </FormGroup>
-      <FormGroup label={t('cluster.vipSubnet')} fieldId="wiz-vip-subnet">
+      <FormGroup label={t('cluster.vipSubnet')} labelIcon={hint(t('wizard.vipHelp'))} fieldId="wiz-vip-subnet">
         <ItemSelect
           id="wiz-vip-subnet"
           value={f.vipSubnet}
@@ -390,11 +393,11 @@ export function CreateClusterWizard({ onClose, onCreated }: { onClose: () => voi
           empty={t('cluster.asNodes')}
           label={(s) => `${s.name} — ${s.cidr} (${s.network})`}
         />
-        {errorOr('vipSubnet', t('wizard.vipHelp'))}
+        {errorOf('vipSubnet')}
       </FormGroup>
-      <FormGroup label={t('cluster.externalNetwork')} fieldId="wiz-external" isRequired>
+      <FormGroup label={t('cluster.externalNetwork')} labelIcon={hint(t('wizard.externalHelp'))} fieldId="wiz-external" isRequired>
         <ItemSelect id="wiz-external" value={f.external} onChange={(external) => set({ external })} items={[...provider.networks.values()].filter((n) => n.external)} available={provider.available} loading={provider.isLoading} empty={t('wizard.choose')} />
-        {errorOr('external', t('wizard.externalHelp'))}
+        {errorOf('external')}
       </FormGroup>
       {/* a mistake must not hide */}
       <ExpandableSection toggleText={t('common.advanced')} isExpanded={advanced || !!shown('pods') || !!shown('services')} onToggle={(_e, v) => setAdvanced(v)} data-testid="wiz-advanced" isIndented>
@@ -410,18 +413,19 @@ export function CreateClusterWizard({ onClose, onCreated }: { onClose: () => voi
     <>
       <FormGroup label={t('wizard.replicas')} fieldId="wiz-replicas" role="radiogroup">
         {REPLICAS.map((n) => (
-          <Radio
-            key={n}
-            id={`wiz-replicas-${n}`}
-            name="wiz-replicas"
-            label={t(n === 1 ? 'wizard.thin' : 'wizard.available', { n })}
-            description={!supported.includes(n) ? t('wizard.replicasLater') : n === 1 ? t('wizard.thinHelp', { n: info.data?.thin_cluster_max_nodes ?? '…' }) : t('wizard.replicasMany', { n: (n - 1) / 2 })}
-            isDisabled={!supported.includes(n)}
-            isChecked={f.replicas === n}
-            onChange={() => set({ replicas: n })}
-          />
+          <Hinted key={n} text={!supported.includes(n) ? undefined : n === 1 ? t('wizard.thinHelp', { n: info.data?.thin_cluster_max_nodes ?? '…' }) : t('wizard.replicasMany', { n: (n - 1) / 2 })}>
+            <Radio
+              id={`wiz-replicas-${n}`}
+              name="wiz-replicas"
+              label={t(n === 1 ? 'wizard.thin' : 'wizard.available', { n })}
+              description={supported.includes(n) ? undefined : t('wizard.replicasLater')}
+              isDisabled={!supported.includes(n)}
+              isChecked={f.replicas === n}
+              onChange={() => set({ replicas: n })}
+            />
+          </Hinted>
         ))}
-        {errorOr('replicas')}
+        {errorOf('replicas')}
       </FormGroup>
       <NumberField id="wiz-cpu" label={t('group.cpu')} value={f.cpu} onChange={(cpu) => set({ cpu })} error={refused.cpu ?? wrong.cpu} isRequired />
       <NumberField id="wiz-memory" label={t('group.memory')} value={f.memory} onChange={(memory) => set({ memory })} error={refused.memory ?? wrong.memory} isRequired />
@@ -433,7 +437,9 @@ export function CreateClusterWizard({ onClose, onCreated }: { onClose: () => voi
   const nodes = (
     <>
       <FormGroup fieldId="wiz-group">
-        <Checkbox id="wiz-group" label={t('wizard.withGroup')} description={t('wizard.withGroupHelp')} isChecked={withGroup} onChange={(_e, v) => setWithGroup(v)} />
+        <Hinted text={t('wizard.withGroupHelp')}>
+          <Checkbox id="wiz-group" label={t('wizard.withGroup')} isChecked={withGroup} onChange={(_e, v) => setWithGroup(v)} />
+        </Hinted>
       </FormGroup>
       {withGroup && <GroupFields form={group} onChange={setGroup} errors={groupWrong} cluster={{ os, images: chosen?.images ?? [] }} room={room} />}
     </>
@@ -451,19 +457,18 @@ export function CreateClusterWizard({ onClose, onCreated }: { onClose: () => voi
       <>
         <div className="k8s-review-bar">
           <Alert variant="info" isInline isPlain title={t('wizard.reviewBody')} />
-          <ToggleGroup isCompact aria-label={t('wizard.review')}>
-            <ToggleGroupItem text={t('wizard.table')} isSelected={review === 'table'} onChange={() => setReview('table')} data-testid="wiz-view-table" />
-            <ToggleGroupItem text="YAML" isSelected={review === 'yaml'} onChange={() => setReview('yaml')} data-testid="wiz-view-yaml" />
-          </ToggleGroup>
+          <Hinted text={t('wizard.yamlHelp')}>
+            <ToggleGroup isCompact aria-label={t('wizard.review')}>
+              <ToggleGroupItem text={t('wizard.table')} isSelected={review === 'table'} onChange={() => setReview('table')} data-testid="wiz-view-table" />
+              <ToggleGroupItem text="YAML" isSelected={review === 'yaml'} onChange={() => setReview('yaml')} data-testid="wiz-view-yaml" />
+            </ToggleGroup>
+          </Hinted>
         </div>
         {review === 'yaml' ? (
-          <>
-            {fieldHelp(t('wizard.yamlHelp'))}
-            <CodeBlock>
-              {/* compat: a label "yes" is quoted, as kubectl would need it; an SSH key stays on its line */}
-              <CodeBlockCode data-testid="wiz-review-yaml">{stringify(g ? { cluster: c, node_group: g } : { cluster: c }, { compat: 'yaml-1.1', lineWidth: 0 })}</CodeBlockCode>
-            </CodeBlock>
-          </>
+          <CodeBlock>
+            {/* compat: a label "yes" is quoted, as kubectl would need it; an SSH key stays on its line */}
+            <CodeBlockCode data-testid="wiz-review-yaml">{stringify(g ? { cluster: c, node_group: g } : { cluster: c }, { compat: 'yaml-1.1', lineWidth: 0 })}</CodeBlockCode>
+          </CodeBlock>
         ) : (
           <Fields
             items={[

@@ -54,7 +54,7 @@ test.describe('Kubernetes versions', () => {
       default_os: 'debian-13',
       patch: '1.38.0',
       template_id: IDS.template(4),
-      images: [{ os: 'debian-13', patch: '1.38.0', template_id: IDS.template(4) }],
+      images: [{ os: 'debian-13', architecture: 'amd64', patch: '1.38.0', template_id: IDS.template(4) }],
     });
     await selectRow(page, 'versions', '1.38.0');
     await page.getByTestId('action-remove').click();

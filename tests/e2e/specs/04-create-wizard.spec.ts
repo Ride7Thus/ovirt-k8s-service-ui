@@ -63,7 +63,7 @@ test.describe('Create cluster', () => {
     await expect(page.locator('#wiz-replicas-1')).toBeChecked();
     await expect(page.locator('#wiz-replicas-3')).toBeDisabled();
     await expect(wizard(page)).toContainText('1: thin cluster');
-    await expect(wizard(page)).toContainText('all data is on one disk. Up to 10 workers.');
+    await expect(wizard(page).getByRole('button', { name: 'all data is on one disk. Up to 10 workers.' })).toBeVisible();
     await page.locator('#wiz-ssh').fill(KEY);
     await shot(page, S, '03-control-plane');
 
@@ -79,7 +79,7 @@ test.describe('Create cluster', () => {
     await expect(yaml).toContainText('kubernetes_version: "1.37"');
     await expect(yaml).toContainText(`- ${KEY}`);
     await expect(yaml).toContainText('node_group:\n  name: workers', { useInnerText: true });
-    await expect(wizard(page)).toContainText('not a Kubernetes manifest');
+    await expect(wizard(page).getByRole('button', { name: 'not a Kubernetes manifest' })).toBeVisible();
     await shot(page, S, '06-review-yaml');
 
     await create(page).click();

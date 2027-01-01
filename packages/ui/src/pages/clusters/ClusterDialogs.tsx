@@ -10,7 +10,8 @@ import { download, formatTime, problemText } from '../../app/format';
 import { Copy } from '../../components/Bits';
 import { Fields } from '../../components/Details';
 import { FormModal } from '../../components/Dialogs';
-import { fieldError, fieldHelp, Narrow, SshKeysField } from '../../components/fields';
+import { fieldError, Narrow, SshKeysField } from '../../components/fields';
+import { hint, Hinted } from '../../components/Hint';
 import { ErrorAlert } from '../../components/States';
 import { tagRows, TagsEditor } from '../../components/TagsEditor';
 import { useT } from '../../i18n';
@@ -47,7 +48,9 @@ export function EditClusterDialog({ cluster, onClose }: { cluster: Cluster; onCl
       canSubmit={!checked.problem && !parsed.problem && Object.keys(body).length > 0}
     >
       <FormGroup fieldId="edit-protection">
-        <Checkbox id="edit-protection" label={t('cluster.protection')} description={t('cluster.protectionHelp')} isChecked={protect} onChange={(_e, v) => setProtect(v)} />
+        <Hinted text={t('cluster.protectionHelp')}>
+          <Checkbox id="edit-protection" label={t('cluster.protection')} isChecked={protect} onChange={(_e, v) => setProtect(v)} />
+        </Hinted>
       </FormGroup>
       <FormGroup label={t('cluster.tags')} role="group" fieldId="edit-tags">
         <TagsEditor id="edit-tags" rows={tags} onChange={setTags} errorRow={checked.row} addLabel={t('pairs.addTag')} />
@@ -102,7 +105,7 @@ export function UpgradeClusterDialog({ cluster, onClose }: { cluster: Cluster; o
           [t('group.imageNow'), `Kubernetes ${cluster.platform_version}`],
         ]}
       />
-      <FormGroup label={t('group.imageNew')} fieldId="upgrade-version">
+      <FormGroup label={t('group.imageNew')} labelIcon={hint(t('cluster.upgradeSteps'))} fieldId="upgrade-version">
         <Narrow width={240}>
           <FormSelect id="upgrade-version" value={to?.version} onChange={(_e, v) => setChosen(v)}>
             {options.map((o) => (
@@ -110,7 +113,6 @@ export function UpgradeClusterDialog({ cluster, onClose }: { cluster: Cluster; o
             ))}
           </FormSelect>
         </Narrow>
-        {fieldHelp(t('cluster.upgradeSteps'))}
       </FormGroup>
       <Alert variant="warning" isInline title={t('cluster.upgradeWarning')}>
         {t('cluster.upgradeHelp')}
@@ -187,7 +189,9 @@ export function RemoveClusterDialog({ cluster, onClose, onEdit }: { cluster: Clu
           </List>
           <Alert variant="danger" isInline isPlain title={t('cluster.removeData')} style={{ marginBottom: 12 }} />
           <div style={{ marginBottom: 12 }}>
-            <Checkbox id="remove-volumes" label={t('cluster.removeVolumes')} description={t('cluster.removeVolumesHelp')} isChecked={volumes} onChange={(_e, v) => setVolumes(v)} />
+            <Hinted text={t('cluster.removeVolumesHelp')}>
+              <Checkbox id="remove-volumes" label={t('cluster.removeVolumes')} isChecked={volumes} onChange={(_e, v) => setVolumes(v)} />
+            </Hinted>
           </div>
           <label htmlFor="remove-name">{t('cluster.removeType', { name: cluster.name })}</label>
           <TextInput id="remove-name" value={typed} onChange={(_e, v) => setTyped(v)} onKeyDown={(e) => e.key === 'Enter' && !off && go()} autoComplete="off" />
@@ -270,7 +274,7 @@ export function KubeconfigDialog({ cluster, onClose }: { cluster: Cluster; onClo
           <Alert variant="warning" isInline title={t('kubeconfig.admin')} style={{ marginBottom: 12 }}>
             {t('kubeconfig.adminHelp')}
           </Alert>
-          <FormGroup label={t('kubeconfig.ttl')} fieldId="kubeconfig-ttl">
+          <FormGroup label={t('kubeconfig.ttl')} labelIcon={hint(t('kubeconfig.ttlHelp'))} fieldId="kubeconfig-ttl">
             <Narrow width={200}>
               <FormSelect id="kubeconfig-ttl" value={ttl} onChange={(_e, v) => setTtl(Number(v))}>
                 {TTL_HOURS.map((h) => (
@@ -278,7 +282,6 @@ export function KubeconfigDialog({ cluster, onClose }: { cluster: Cluster; onClo
                 ))}
               </FormSelect>
             </Narrow>
-            {fieldHelp(t('kubeconfig.ttlHelp'))}
           </FormGroup>
         </>
       )}

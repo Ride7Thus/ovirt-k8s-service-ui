@@ -19,7 +19,8 @@ import {
 } from '@k8s-ui/shared';
 import { useEngine } from '../../app/data';
 import { problemText } from '../../app/format';
-import { fieldError, fieldHelp, ItemSelect, NumberField, TextField } from '../../components/fields';
+import { fieldError, ItemSelect, NumberField, TextField } from '../../components/fields';
+import { hint, Hinted } from '../../components/Hint';
 import { rowId, RowsEditor } from '../../components/RowsEditor';
 import { tagRows, TagsEditor, type TagRow } from '../../components/TagsEditor';
 import { useT, type T } from '../../i18n';
@@ -165,13 +166,13 @@ export function GroupFields({
   const engine = useEngine();
   const [advanced, setAdvanced] = useState(!!(f.ovirtCluster || f.vnicProfile));
   const set = (patch: Partial<GroupForm>) => onChange({ ...f, ...patch });
-  const number = (k: 'min' | 'desired' | 'max' | 'cpu' | 'memory' | 'disk', help?: string) => (
-    <NumberField id={`group-${k}`} label={t(`group.${k}`)} value={f[k]} onChange={(v) => set({ [k]: v })} error={errors[k]} help={help} isRequired isDisabled={k === 'desired' && follows(f, existing)} />
+  const number = (k: 'min' | 'desired' | 'max' | 'cpu' | 'memory' | 'disk', help?: string, note?: string) => (
+    <NumberField id={`group-${k}`} label={t(`group.${k}`)} value={f[k]} onChange={(v) => set({ [k]: v })} error={errors[k]} help={help} note={note} isRequired isDisabled={k === 'desired' && follows(f, existing)} />
   );
   return (
     <>
       <TextField id="group-name" label={t('common.name')} value={f.name} onChange={(name) => set({ name })} error={errors.name} help={existing ? undefined : t('rule.name')} isRequired isDisabled={!!existing} />
-      <FormGroup label={t('cluster.os')} fieldId="group-os">
+      <FormGroup label={t('cluster.os')} labelIcon={hint(existing ? undefined : t('group.osHelp'))} fieldId="group-os">
         <FormSelect id="group-os" value={f.os} onChange={(_e, os) => set({ os })} isDisabled={!!existing} style={{ maxWidth: 320 }}>
           {existing ? (
             <FormSelectOption value={f.os} label={f.os} />
@@ -182,14 +183,15 @@ export function GroupFields({
             ]
           )}
         </FormSelect>
-        {!existing && fieldHelp(t('group.osHelp'))}
       </FormGroup>
       <FormGroup fieldId="group-autoscaling">
-        <Checkbox id="group-autoscaling" label={t('group.autoscaling')} description={t('group.autoscalingHelp')} isChecked={f.autoscaling} onChange={(_e, autoscaling) => set({ autoscaling })} />
+        <Hinted text={t('group.autoscalingHelp')}>
+          <Checkbox id="group-autoscaling" label={t('group.autoscaling')} isChecked={f.autoscaling} onChange={(_e, autoscaling) => set({ autoscaling })} />
+        </Hinted>
       </FormGroup>
       {number('min')}
       {number('desired', f.autoscaling ? t(follows(f, existing) ? 'group.desiredFollows' : 'group.desiredStart') : undefined)}
-      {number('max', room ? t('group.room', { left: room.left, limit: room.limit }) : undefined)}
+      {number('max', undefined, room ? t('group.room', { left: room.left, limit: room.limit }) : undefined)}
       {number('cpu')}
       {number('memory')}
       {number('disk', t('group.diskHelp'))}
@@ -197,7 +199,7 @@ export function GroupFields({
         <TagsEditor id="group-labels" rows={f.labels} onChange={(labels) => set({ labels })} errorRow={checkLabels(f.labels).row} addLabel={t('pairs.addLabel')} />
         {errors.labels ? fieldError(errors.labels, 'labels') : null}
       </FormGroup>
-      <FormGroup label={t('group.taints')} role="group" fieldId="group-taints">
+      <FormGroup label={t('group.taints')} labelIcon={hint(t('group.taintsHelp'))} role="group" fieldId="group-taints">
         <RowsEditor
           id="group-taints"
           rows={f.taints}
@@ -223,7 +225,7 @@ export function GroupFields({
             </>
           )}
         />
-        {errors.taints ? fieldError(errors.taints, 'taints') : fieldHelp(t('group.taintsHelp'))}
+        {errors.taints ? fieldError(errors.taints, 'taints') : null}
       </FormGroup>
       {!existing && (
         <ExpandableSection toggleText={t('common.advanced')} isExpanded={advanced} onToggle={(_e, v) => setAdvanced(v)} data-testid="group-advanced" isIndented>
@@ -232,7 +234,7 @@ export function GroupFields({
               <ItemSelect id="group-ovirt-cluster" value={f.ovirtCluster} onChange={(ovirtCluster) => set({ ovirtCluster })} items={engine.data?.clusters ?? []} available={engine.has('clusters')} loading={engine.isLoading} empty={t('group.asCluster')} />
               {errors.ovirtCluster ? fieldError(errors.ovirtCluster, 'ovirt-cluster') : null}
             </FormGroup>
-            <FormGroup label={t('cluster.vnicProfile')} fieldId="group-vnic">
+            <FormGroup label={t('cluster.vnicProfile')} labelIcon={hint(t('group.vnicHelp'))} fieldId="group-vnic">
               <ItemSelect
                 id="group-vnic"
                 value={f.vnicProfile}
@@ -243,7 +245,7 @@ export function GroupFields({
                 empty={t('group.asCluster')}
                 label={engine.profileLabel}
               />
-              {errors.vnicProfile ? fieldError(errors.vnicProfile, 'vnic') : fieldHelp(t('group.vnicHelp'))}
+              {errors.vnicProfile ? fieldError(errors.vnicProfile, 'vnic') : null}
             </FormGroup>
           </div>
         </ExpandableSection>

@@ -207,7 +207,7 @@ function clusters(s: Session) {
   });
   const db = addGroup(s, 2, prod, 'db', 9 * DAY, [1, 2, 3], {
     status: 'DEGRADED',
-    status_reason: 'Fewer nodes than desired are ready: 2',
+    status_reason: 'Only 1 of 2 nodes are ready',
     os: 'debian-13',
     cpu: 8,
     memory_gb: 32,
@@ -225,7 +225,7 @@ function clusters(s: Session) {
     issue('LoadBalancerError', 'ovirt-provider-ovn reports the load balancer as DEGRADED', prod.resources.load_balancer_id!),
   ];
   s.event(prod.id, 'NodeIdentityRejected', prod.health.issues[0].message, { warning: true, resource: rejected.vm_id, time: ago(37) });
-  s.event(prod.id, 'NodeGroupDegraded', 'db: Fewer nodes than desired are ready: 2', { warning: true, time: ago(8) });
+  s.event(prod.id, 'NodeGroupDegraded', 'db: Only 1 of 2 nodes are ready', { warning: true, time: ago(8) });
   s.event(prod.id, 'KubeconfigIssued', 'A kubeconfig was issued, valid until 2026-12-29T10:30:00Z', { user: true, time: ago(90) });
 
   // before its upgrade

@@ -170,6 +170,7 @@ systemctl enable %{service}.service >/dev/null 2>&1 || :
 - Dates in the locale of the browser, SSH keys behind a button
 - The creation wizard and the state of the service tell which neighbour does not
   answer; no vNIC profiles of ovirt-autoscaling to choose from
+- What a field is for is behind a question mark next to its name
 
 * Mon Dec 28 2026 Ride7Thus - 0.1.0-1
 - Compute -> Kubernetes for ovirt-k8s-service: clusters with a creation wizard,

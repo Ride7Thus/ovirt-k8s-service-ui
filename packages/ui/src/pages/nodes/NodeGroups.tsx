@@ -10,7 +10,8 @@ import { Capacity, Muted, StatusLabel, Tag, TagChips } from '../../components/Bi
 import { Fields } from '../../components/Details';
 import { ExternalLink, target } from '../../components/External';
 import { ConfirmRemove, FormModal } from '../../components/Dialogs';
-import { fieldError, fieldHelp } from '../../components/fields';
+import { fieldError, fieldNote } from '../../components/fields';
+import { Hinted } from '../../components/Hint';
 import { ResourceList, type Column } from '../../components/ResourceList';
 import { useT } from '../../i18n';
 import { groupBody, groupChanges, groupErrors, GroupFields, groupForm, isResized, isValid, newGroup, roomOf, type GroupForm } from './groupForm';
@@ -245,7 +246,7 @@ function ScaleDialog({ group, onClose }: { group: NodeGroup; onClose: () => void
           plusBtnAriaLabel="+"
           validated={outside ? 'error' : 'default'}
         />
-        {outside ? fieldError(t('group.range', { min, max }), 'desired') : fieldHelp(t('group.scaleNow', { desired: now, n: group.nodes_ready, min, max }))}
+        {outside ? fieldError(t('group.range', { min, max }), 'desired') : fieldNote(t('group.scaleNow', { desired: now, n: group.nodes_ready, min, max }))}
       </FormGroup>
       {!outside && desired !== now && (
         <Alert variant={desired > now ? 'info' : 'warning'} isInline isPlain title={t(desired > now ? 'group.scaleUp' : 'group.scaleDown', { n: Math.abs(desired - now) })} data-testid="scale-change" />
@@ -297,7 +298,11 @@ function RemoveDialog({ cluster, group, onClose }: { cluster: Cluster; group: No
       items={[group.name]}
       warning={t(force ? 'group.removeForce' : 'group.removeDrain', { n: nodes.data?.filter((x) => x.node_group_id === group.id).length ?? '…' })}
     >
-      <Checkbox id="group-force" label={t('group.force')} description={t('group.forceHelp')} isChecked={force} onChange={(_e, v) => setForce(v)} style={{ marginTop: 12 }} />
+      <div style={{ marginTop: 12 }}>
+        <Hinted text={t('group.forceHelp')}>
+          <Checkbox id="group-force" label={t('group.force')} isChecked={force} onChange={(_e, v) => setForce(v)} />
+        </Hinted>
+      </div>
     </ConfirmRemove>
   );
 }
