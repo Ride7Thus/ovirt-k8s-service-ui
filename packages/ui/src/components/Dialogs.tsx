@@ -1,6 +1,7 @@
-import { Alert, Button, Form, List, ListItem, Modal, ModalVariant } from '@patternfly/react-core';
+import { Button, Form, List, ListItem, Modal, ModalVariant } from '@patternfly/react-core';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { ApiError, errorMessage } from '@k8s-ui/shared';
+import { Alert } from './Alert';
 import { useT } from '../i18n';
 
 function ServiceError({ error }: { error: unknown }) {

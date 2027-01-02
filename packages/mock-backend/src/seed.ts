@@ -1,7 +1,7 @@
 // What a session starts with. `default` has a cluster in every status, with
 // problems and without, a DEGRADED node group and a node of every kind.
 import type { Backup, Cluster, ClusterStep, HealthIssue, Node, NodeGroup } from '@k8s-ui/shared';
-import { NOW, STEPS, withDefault, type BackupRow, type Session, type ClusterRow } from './state';
+import { NOW, STEPS, nameOf, withDefault, type BackupRow, type Session, type ClusterRow } from './state';
 
 export const SCENARIOS = ['default', 'empty', 'no-versions', 'old-autoscaling', 'unavailable'] as const;
 export type Scenario = (typeof SCENARIOS)[number];
@@ -39,6 +39,7 @@ function engineAndProvider(s: Session) {
     s.engine.vnicProfiles.push({ id: IDS.profile(i + 1), name, network: name });
   });
   s.engine.vnicProfiles.push({ id: IDS.profile(9), name: 'k8s-nodes-limited', network: 'k8s-nodes' });
+  s.engine.vnicProfiles.push({ id: IDS.profile(10), name: 'asg-ovks-1f0c2b7a-control-plane-nic1', network: 'k8s-nodes', description: 'managed by ovirt-autoscaling, group 0b6ad35c-5a38-455e-9d03-6b8360d9d478' });
   s.engine.templates.push(
     { id: IDS.template(1), name: 'ovks-node-1.37.4-rocky-9-4f88f420', cluster: 'Default', status: 'ok' },
     { id: IDS.template(2), name: 'ovks-node-1.36.8-rocky-9-91c2ab07', cluster: 'Default', status: 'ok' },
@@ -95,6 +96,7 @@ function addCluster(s: Session, n: number, name: string, status: Cluster['status
     os: 'rocky-9',
     platform_version: s.versions.get(version)?.patch ?? null,
     endpoint: `https://203.0.113.${10 + n}:6443`,
+    internal_endpoint: name === 'staging' ? null : `https://${name}-api.ovks.internal:6443`,
     certificate_authority_data: CA,
     control_plane: { replicas: 1, cpu: 2, memory_gb: 4, disk_size_gb: 40 },
     network: {
@@ -111,7 +113,15 @@ function addCluster(s: Session, n: number, name: string, status: Cluster['status
     tags: {},
     health: { issues: [] },
     progress: progress(created),
-    resources: { autoscaling_group_id: IDS.other(n * 10 + 1), load_balancer_id: IDS.other(n * 10 + 2), floating_ip_id: IDS.other(n * 10 + 3), data_disk_id: IDS.other(n * 10 + 4) },
+    resources: {
+      autoscaling_group_id: IDS.other(n * 10 + 1),
+      autoscaling_group_name: nameOf(IDS.cluster(n), 'control-plane'),
+      load_balancer_id: IDS.other(n * 10 + 2),
+      load_balancer_name: nameOf(IDS.cluster(n), 'api'),
+      floating_ip_id: IDS.other(n * 10 + 3),
+      data_disk_id: IDS.other(n * 10 + 4),
+      data_disk_name: nameOf(IDS.cluster(n), 'data'),
+    },
     template_id: s.versions.get(version)?.template_id ?? null,
     created_at: ago(created),
     updated_at: ago(Math.max(created - 10, 1)),
@@ -144,6 +154,7 @@ function addGroup(s: Session, n: number, cluster: { id: string; kubernetes_versi
     ovirt_cluster_id: null,
     vnic_profile_id: null,
     autoscaling_group_id: IDS.other(500 + n),
+    autoscaling_group_name: nameOf(cluster.id, `ng-${name}`),
     created_at: ago(created),
     updated_at: ago(created),
     ...o,
@@ -197,7 +208,7 @@ function clusters(s: Session) {
   });
   const db = addGroup(s, 2, prod, 'db', 9 * DAY, [1, 2, 3], {
     status: 'DEGRADED',
-    status_reason: 'Fewer nodes than desired are ready: 2',
+    status_reason: 'Only 1 of 2 nodes are ready',
     os: 'debian-13',
     cpu: 8,
     memory_gb: 32,
@@ -215,7 +226,7 @@ function clusters(s: Session) {
     issue('LoadBalancerError', 'ovirt-provider-ovn reports the load balancer as DEGRADED', prod.resources.load_balancer_id!),
   ];
   s.event(prod.id, 'NodeIdentityRejected', prod.health.issues[0].message, { warning: true, resource: rejected.vm_id, time: ago(37) });
-  s.event(prod.id, 'NodeGroupDegraded', 'db: Fewer nodes than desired are ready: 2', { warning: true, time: ago(8) });
+  s.event(prod.id, 'NodeGroupDegraded', 'db: Only 1 of 2 nodes are ready', { warning: true, time: ago(8) });
   s.event(prod.id, 'KubeconfigIssued', 'A kubeconfig was issued, valid until 2026-12-29T10:30:00Z', { user: true, time: ago(90) });
 
   // before its upgrade
@@ -241,6 +252,10 @@ function clusters(s: Session) {
   staging.health.issues = [issue('BackupFailed', `The cluster is not backed up: ${full}`)];
   s.event(staging.id, 'BackupFailed', staging.health.issues[0].message, { warning: true, time: ago(2 * 60) });
 
+  staging.health.issues.unshift(issue('FloatingIPMissing',
+    'The cluster works, but its users cannot reach it: the floating IP 203.0.113.12 is gone. Create it again with the same address, ' +
+    `for the port of the load balancer ovks-${staging.id.slice(0, 8)}-api and with the description "ovks:cluster-id=${staging.id}"`));
+
   const billing = addCluster(s, 3, 'billing', 'UPDATING', 40 * DAY, { kubernetes_version: '1.36', status_reason: 'The new control plane node is not ready yet' });
   billing.health.issues = [issue('CertificateExpiring', 'The certificate of the Kubernetes API is valid until 2027-01-10', billing.id)];
   s.volumes.set(billing.id, 2);
@@ -254,7 +269,7 @@ function clusters(s: Session) {
     platform_version: null,
     progress: progress(42, { step: 'ControlPlaneInit', state: 'Running', message: 'The first control plane node has not reported yet' }),
   });
-  addGroup(s, 5, dev, 'workers', 41, [1, 2, 3], { status: 'CREATING', status_reason: 'The API of the cluster is not up yet', autoscaling_group_id: null });
+  addGroup(s, 5, dev, 'workers', 41, [1, 2, 3], { status: 'CREATING', status_reason: 'The API of the cluster is not up yet', autoscaling_group_id: null, autoscaling_group_name: null });
   node(dev, null, 39, { ...starting, bootstrap_state: 'Running', bootstrap_message: 'kubeadm init' });
 
   const failure = 'It took too long: kubeadm init failed: the image registry.k8s.io/kube-apiserver:v1.37.4 is not on the node';
@@ -276,8 +291,8 @@ function clusters(s: Session) {
 export function seed(s: Session, scenario: string) {
   engineAndProvider(s);
   if (scenario !== 'no-versions') {
-    const rocky = (patch: string, template_id: string) => ({ os: 'rocky-9', patch, template_id });
-    const debian = { os: 'debian-13', patch: '1.37.4', template_id: IDS.template(7) };
+    const rocky = (patch: string, template_id: string) => ({ os: 'rocky-9', architecture: 'amd64' as const, patch, template_id });
+    const debian = { os: 'debian-13', architecture: 'amd64' as const, patch: '1.37.4', template_id: IDS.template(7) };
     for (const v of [
       { version: '1.37', status: 'available' as const, images: [debian, rocky('1.37.4', IDS.template(1))] },
       { version: '1.36', status: 'available' as const, images: [rocky('1.36.8', IDS.template(2))] },

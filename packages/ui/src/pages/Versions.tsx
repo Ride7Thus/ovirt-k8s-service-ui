@@ -1,14 +1,17 @@
 // The catalog of Kubernetes versions: which template of oVirt the nodes start from, by the version
 // and the operating system. A row is an image; the status is that of the whole version.
-import { Alert, Button, Checkbox, FormGroup, FormSelect, FormSelectOption, PageSection } from '@patternfly/react-core';
+import { Button, Checkbox, FormGroup, FormSelect, FormSelectOption, PageSection } from '@patternfly/react-core';
 import { useState } from 'react';
 import { checkOs, checkPatch, checkUuid, checkVersion, type KubernetesVersion, type KubernetesVersionUpdate, type NodeImage } from '@k8s-ui/shared';
+import { Alert } from '../components/Alert';
 import { useApi } from '../app/auth';
 import { keys, useApiMutation, useClusters, useEngine, useInfo, useVersions } from '../app/data';
 import { problemText } from '../app/format';
 import { Mono, Tag } from '../components/Bits';
+import { ExternalLink, target } from '../components/External';
 import { ConfirmRemove, FormModal } from '../components/Dialogs';
-import { fieldError, fieldHelp, ItemSelect, Narrow, TextField } from '../components/fields';
+import { fieldError, ItemSelect, Narrow, TextField } from '../components/fields';
+import { hint } from '../components/Hint';
 import { PageHeader } from '../components/PageHeader';
 import { ResourceList } from '../components/ResourceList';
 import { useT } from '../i18n';
@@ -61,7 +64,7 @@ export function Versions() {
             { key: 'version', title: t('common.version'), render: (v) => v.version.version, sort: (v) => order(v.version.version) },
             { key: 'os', title: t('cluster.os'), render: (v) => (v.version.default_os === v.os && v.version.images.length > 1 ? `${v.os} (${t('version.default')})` : v.os), sort: (v) => v.os },
             { key: 'patch', title: t('version.patch'), render: (v) => v.patch },
-            { key: 'template', title: t('version.template'), render: (v) => (engine.names.has(v.template_id) ? <span title={v.template_id}>{engine.names.get(v.template_id)}</span> : <Mono>{v.template_id}</Mono>), sort: (v) => engine.names.get(v.template_id) ?? v.template_id },
+            { key: 'template', title: t('version.template'), render: (v) => (engine.names.has(v.template_id) ? <ExternalLink to={target.template(engine.names.get(v.template_id)!)} id={v.template_id}>{engine.names.get(v.template_id)}</ExternalLink> : <Mono>{v.template_id}</Mono>), sort: (v) => engine.names.get(v.template_id) ?? v.template_id },
             { key: 'status', title: t('common.status'), render: (v) => <Tag color={v.version.status === 'available' ? 'green' : 'orange'}>{t(`version.${v.version.status}`)}</Tag>, sort: (v) => v.version.status },
             {
               key: 'clusters',
@@ -166,7 +169,7 @@ function VersionDialog({ image, versions, onClose }: { image?: Image; versions: 
         width={240}
       />
       <TextField id="version-patch" label={t('version.patch')} value={f.patch} onChange={(v) => set({ patch: v.trim() })} error={wrongPatch && problemText(wrongPatch, t)} help={t('version.patchHelp')} placeholder="1.37.4" isRequired width={140} />
-      <FormGroup label={t('version.template')} fieldId="version-template" isRequired>
+      <FormGroup label={t('version.template')} labelIcon={hint(t('version.templateHelp'))} fieldId="version-template" isRequired>
         <ItemSelect
           id="version-template"
           value={f.template}
@@ -177,12 +180,12 @@ function VersionDialog({ image, versions, onClose }: { image?: Image; versions: 
           empty={t('wizard.choose')}
           label={(x) => [x.name, x.version && `(${x.version})`, x.status && x.status !== 'ok' && `— ${x.status}`].filter(Boolean).join(' ')}
         />
-        {wrongTemplate ? fieldError(problemText(wrongTemplate, t), 'template') : fieldHelp(t('version.templateHelp'))}
+        {wrongTemplate ? fieldError(problemText(wrongTemplate, t), 'template') : null}
       </FormGroup>
       <FormGroup fieldId="version-default">
         <Checkbox id="version-default" label={t('version.isDefault')} isChecked={isDefault || isDefaultNow} isDisabled={isDefaultNow} onChange={(_e, v) => setDefault(v)} />
       </FormGroup>
-      <FormGroup label={t('common.status')} fieldId="version-status">
+      <FormGroup label={t('common.status')} labelIcon={hint(t('version.statusHelp'))} fieldId="version-status">
         <Narrow width={240}>
           <FormSelect id="version-status" value={status ?? version?.status ?? 'available'} onChange={(_e, v) => setStatus(v as Status)}>
             {STATUSES.map((s) => (
@@ -190,7 +193,6 @@ function VersionDialog({ image, versions, onClose }: { image?: Image; versions: 
             ))}
           </FormSelect>
         </Narrow>
-        {fieldHelp(t('version.statusHelp'))}
       </FormGroup>
       {image && newImage && <Alert variant="info" isInline title={t('version.nodesStay')} data-testid="version-nodes-stay" />}
     </FormModal>

@@ -9,6 +9,7 @@ import {
   type ClusterEvent,
   type EngineCatalog,
   type EngineItem,
+  type EngineVnicProfile,
   type Info,
   type KubernetesVersion,
   type Node,
@@ -88,6 +89,17 @@ export function useBackups(cluster: string) {
   return useList<Backup[]>([...keys.clusters, cluster, 'backups'], async () => (await api.ovks.GET('/v1/clusters/{cluster_id}/backups', { params: { path: { cluster_id: cluster } } })).data!);
 }
 
+/** The last events of all clusters, the newest first; twice as often as the lists. */
+export function useAllEvents(limit: number) {
+  const api = useApi();
+  const { interval } = useAutoRefresh();
+  return useQuery<ClusterEvent[]>({
+    queryKey: [...keys.clusters, 'all-events', limit],
+    queryFn: async () => (await api.ovks.GET('/v1/events', { params: { query: { limit } } })).data!,
+    refetchInterval: interval && interval / 2,
+  });
+}
+
 export const EVENTS_LIMIT = 200;
 
 /** The last events of a cluster, the newest first. */
@@ -127,7 +139,16 @@ export function useEngine() {
   for (const list of [d?.clusters, d?.vnicProfiles, d?.templates] as (EngineItem[] | undefined)[]) for (const x of list ?? []) names.set(x.id, x.name);
   /** whether there is a list to choose from; while it loads there will be */
   const has = (kind: EngineKind) => (d ? !d.unavailable.includes(kind) : !q.isError);
-  return { ...q, names, has };
+  /** the vNIC profiles to choose from: those of the groups of ovirt-autoscaling go with the groups */
+  const profiles = (d?.vnicProfiles ?? []).filter((p) => !p.managed);
+  const several = new Set(profiles.map((p) => p.dataCenter)).size > 1;
+  const profileLabel = (p: EngineVnicProfile) => {
+    const of = [p.network, several && p.dataCenter].filter(Boolean).join(', ');
+    return of ? `${p.name} (${of})` : p.name;
+  };
+  /** the name of the cluster of oVirt where the VMs from a template run when nobody says otherwise */
+  const homeOf = (template: string | undefined) => d?.templates.find((x) => x.id === template)?.cluster;
+  return { ...q, names, has, profiles, profileLabel, homeOf };
 }
 
 export function useProvider() {

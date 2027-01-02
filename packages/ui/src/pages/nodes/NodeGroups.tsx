@@ -1,14 +1,17 @@
-import { Alert, Button, Checkbox, FormGroup, NumberInput } from '@patternfly/react-core';
+import { Button, Checkbox, FormGroup, NumberInput } from '@patternfly/react-core';
 import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import type { Cluster, KubernetesVersion, NodeGroup } from '@k8s-ui/shared';
+import { Alert } from '../../components/Alert';
 import { useApi } from '../../app/auth';
-import { keys, useApiMutation, useInfo, useNodeGroups, useNodes, useRefreshCluster, useVersions } from '../../app/data';
+import { keys, useApiMutation, useEngine, useInfo, useNodeGroups, useNodes, useRefreshCluster, useVersions } from '../../app/data';
 import { sizeText } from '../../app/format';
-import { Capacity, StatusLabel, Tag, TagChips } from '../../components/Bits';
+import { Capacity, Muted, StatusLabel, Tag, TagChips } from '../../components/Bits';
 import { Fields } from '../../components/Details';
+import { ExternalLink, target } from '../../components/External';
 import { ConfirmRemove, FormModal } from '../../components/Dialogs';
-import { fieldError, fieldHelp } from '../../components/fields';
+import { fieldError, fieldNote } from '../../components/fields';
+import { Hinted } from '../../components/Hint';
 import { ResourceList, type Column } from '../../components/ResourceList';
 import { useT } from '../../i18n';
 import { groupBody, groupChanges, groupErrors, GroupFields, groupForm, isResized, isValid, newGroup, roomOf, type GroupForm } from './groupForm';
@@ -81,6 +84,12 @@ export function NodeGroupsTab({ cluster }: { cluster: Cluster }) {
       ),
       sort: (g) => `${g.os} ${g.platform_version}`,
       nowrap: true,
+    },
+    {
+      key: 'asg',
+      title: t('cluster.asgId'),
+      render: (g) => (g.autoscaling_group_id ? <ExternalLink to={target.autoscalingGroup(g.autoscaling_group_id)} id={g.autoscaling_group_id}>{g.autoscaling_group_name ?? g.autoscaling_group_id}</ExternalLink> : <Muted>—</Muted>),
+      sort: (g) => g.autoscaling_group_name,
     },
     { key: 'size', title: t('group.size'), render: (g) => sizeText(g, t), sort: (g) => g.cpu, nowrap: true },
     { key: 'labels', title: t('group.labels'), render: (g) => <TagChips tags={g.labels} /> },
@@ -178,6 +187,9 @@ function GroupDialog({
   const { t } = useT();
   const api = useApi();
   const room = roomOf(useInfo().data, cluster.control_plane.replicas, others);
+  const engine = useEngine();
+  const profile = engine.data?.vnicProfiles.find((p) => p.id === cluster.network.vnic_profile_id);
+  const ovirtCluster = cluster.ovirt_cluster_id ? engine.names.get(cluster.ovirt_cluster_id) : engine.homeOf(images.find((i) => i.os === cluster.os)?.template_id);
   // the limit may come after the dialog is open: a field that is as it was follows it
   const initial = form ?? (group ? groupForm(group) : newGroup(room?.left));
   const [changed, setChanged] = useState<Partial<GroupForm>>({});
@@ -204,7 +216,7 @@ function GroupDialog({
       canSubmit={isValid(errors) && (!changes || Object.keys(changes).length > 0)}
     >
       {!group && cluster.status === 'CREATING' && <Alert variant="info" isInline isPlain title={t('group.later')} data-testid="group-later" />}
-      <GroupFields form={f} onChange={setF} errors={errors} cluster={{ os: cluster.os, images }} room={room} existing={group} />
+      <GroupFields form={f} onChange={setF} errors={errors} cluster={{ os: cluster.os, images, ovirtCluster, vnicProfile: profile && engine.profileLabel(profile) }} room={room} existing={group} />
       {changes && isResized(changes) && <Alert variant="warning" isInline title={t('group.replaces')} data-testid="group-replaces" />}
     </FormModal>
   );
@@ -237,7 +249,7 @@ function ScaleDialog({ group, onClose }: { group: NodeGroup; onClose: () => void
           plusBtnAriaLabel="+"
           validated={outside ? 'error' : 'default'}
         />
-        {outside ? fieldError(t('group.range', { min, max }), 'desired') : fieldHelp(t('group.scaleNow', { desired: now, n: group.nodes_ready, min, max }))}
+        {outside ? fieldError(t('group.range', { min, max }), 'desired') : fieldNote(t('group.scaleNow', { desired: now, n: group.nodes_ready, min, max }))}
       </FormGroup>
       {!outside && desired !== now && (
         <Alert variant={desired > now ? 'info' : 'warning'} isInline isPlain title={t(desired > now ? 'group.scaleUp' : 'group.scaleDown', { n: Math.abs(desired - now) })} data-testid="scale-change" />
@@ -289,7 +301,11 @@ function RemoveDialog({ cluster, group, onClose }: { cluster: Cluster; group: No
       items={[group.name]}
       warning={t(force ? 'group.removeForce' : 'group.removeDrain', { n: nodes.data?.filter((x) => x.node_group_id === group.id).length ?? '…' })}
     >
-      <Checkbox id="group-force" label={t('group.force')} description={t('group.forceHelp')} isChecked={force} onChange={(_e, v) => setForce(v)} style={{ marginTop: 12 }} />
+      <div style={{ marginTop: 12 }}>
+        <Hinted text={t('group.forceHelp')}>
+          <Checkbox id="group-force" label={t('group.force')} isChecked={force} onChange={(_e, v) => setForce(v)} />
+        </Hinted>
+      </div>
     </ConfirmRemove>
   );
 }

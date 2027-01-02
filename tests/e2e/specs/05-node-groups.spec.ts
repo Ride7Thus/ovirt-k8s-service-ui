@@ -10,7 +10,7 @@ test.describe('Node groups', () => {
     await openApp(at(1));
     const db = page.getByTestId('list-node-groups').getByRole('row').filter({ hasText: 'dedicated=db:NoSchedule' });
     await expect(db).toContainText('Degraded');
-    await expect(db).toContainText('Fewer nodes than desired are ready: 2');
+    await expect(db).toContainText('Only 1 of 2 nodes are ready');
     await expect(page.getByTestId('capacity-db')).toContainText('1 / 2');
     await expect(db).toContainText('debian-13, 1.37.4');
     await shot(page, S, '01-list');
@@ -23,7 +23,19 @@ test.describe('Node groups', () => {
     await d.locator('#group-name').fill('general');
     await expect(d.getByTestId('error-group-name')).toHaveText('The cluster has a node group with this name');
     await d.locator('#group-name').fill('gpu');
-    await expect(d.locator('#group-os option')).toHaveText(['the one of the cluster (rocky-9)', 'debian-13 (Kubernetes 1.37.4)']);
+    // what a field is for is behind a question mark, for the mouse and for the keyboard
+    const hint = d.getByRole('button', { name: 'Not smaller than the disk of the template' });
+    await page.mouse.move(0, 0);
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
+    await hint.hover();
+    await expect(page.getByRole('tooltip')).toHaveText('Not smaller than the disk of the template');
+    await page.mouse.move(0, 0);
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
+    await hint.focus();
+    await expect(page.getByRole('tooltip')).toBeVisible();
+    await hint.blur();
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
+    await expect(d.locator('#group-os option')).toHaveText(['rocky-9 (the one of the cluster)', 'debian-13 (Kubernetes 1.37.4)']);
     await d.locator('#group-os').selectOption('debian-13');
     await expect(d).toContainText('Left for this group: 1 of the 10 workers of a thin cluster');
     await expect(d.locator('#group-max')).toHaveValue('1');
@@ -112,7 +124,7 @@ test.describe('Node groups', () => {
     await page.getByTestId('list-node-groups').getByTestId('action-edit').click();
     const d = dialog(page, 'group');
     await expect(d.locator('#group-desired')).toBeDisabled();
-    await expect(d).toContainText('Follows the pods');
+    await expect(d.getByRole('button', { name: 'Follows the pods' })).toBeVisible();
     // the size of now is outside: the service moves it
     await d.locator('#group-max').fill('1');
     await expect(d.getByTestId('dialog-ok')).toBeEnabled();

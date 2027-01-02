@@ -14,6 +14,7 @@ import {
   SERVICE_PREFIX,
   sshKeys,
   type ClusterCreate,
+  type ClusterEvent,
   type ClusterRestore,
   type ClusterUpdate,
   type ClusterUpgrade,
@@ -25,6 +26,11 @@ import {
   type NodeGroupUpdate,
 } from '@k8s-ui/shared';
 import { HttpError, invalid, STEPS, withDefault, type BackupRow, type Session } from './state';
+
+function newest(events: ClusterEvent[], c: Call): ClusterEvent[] {
+  const rows = events.map((e, i) => ({ e, i })).sort((a, b) => Date.parse(b.e.time) - Date.parse(a.e.time) || b.i - a.i);
+  return rows.slice(0, Number(c.query.limit ?? 100)).map(({ e }) => e);
+}
 
 export interface Call {
   params: Record<string, string>;
@@ -153,7 +159,7 @@ const HANDLERS: Record<string, Handler> = {
     if (!supported.includes(b.version)) throw invalid('version', `this version of the service does not support Kubernetes ${b.version}, only ${supported.join(', ')}`);
     checkTemplate(s, b.template_id);
     if (s.versions.has(b.version)) throw new HttpError(409, 'This version is in the catalog already');
-    const row = withDefault({ version: b.version, status: b.status ?? 'available', default_os: b.os, images: [{ os: b.os, patch: b.patch, template_id: b.template_id }] });
+    const row = withDefault({ version: b.version, status: b.status ?? 'available', default_os: b.os, images: [{ os: b.os, architecture: 'amd64', patch: b.patch, template_id: b.template_id }] });
     s.versions.set(b.version, row);
     return { status: 201, body: row };
   },
@@ -171,7 +177,7 @@ const HANDLERS: Record<string, Handler> = {
     const { os } = c.params;
     checkPatchOf(row.version, b.patch);
     if (row.images.find((i) => i.os === os)?.template_id !== b.template_id) checkTemplate(s, b.template_id);
-    const images = [...row.images.filter((i) => i.os !== os), { os, ...b }].sort((x, y) => (x.os < y.os ? -1 : 1));
+    const images = [...row.images.filter((i) => i.os !== os), { os, architecture: 'amd64' as const, ...b }].sort((x, y) => (x.os < y.os ? -1 : 1));
     const changed = withDefault({ ...row, images });
     s.versions.set(row.version, changed);
     return ok(changed);
@@ -219,6 +225,7 @@ const HANDLERS: Record<string, Handler> = {
       os,
       platform_version: null,
       endpoint: null,
+      internal_endpoint: null,
       certificate_authority_data: null,
       control_plane: plane,
       network: { ...b.network, vip_subnet_id: b.network.vip_subnet_id ?? null, pod_cidr: pods, service_cidr: services },
@@ -228,7 +235,7 @@ const HANDLERS: Record<string, Handler> = {
       tags: b.tags ?? {},
       health: { issues: [] },
       progress: STEPS.map((step, i) => ({ step, state: i ? ('Pending' as const) : ('Running' as const), started_at: i ? null : now, finished_at: null, message: null })),
-      resources: { autoscaling_group_id: null, load_balancer_id: null, floating_ip_id: null, data_disk_id: null },
+      resources: { autoscaling_group_id: null, autoscaling_group_name: null, load_balancer_id: null, load_balancer_name: null, floating_ip_id: null, data_disk_id: null, data_disk_name: null },
       template_id: null,
       created_at: now,
       updated_at: now,
@@ -318,6 +325,7 @@ const HANDLERS: Record<string, Handler> = {
     if (row.status === 'ACTIVE') s.addBackup(row, 'restore');
     s.restoring.set(row.id, { backup: from.id, vm: s.nodesOf(row.id, null)[0]?.vm_id });
     row.resources.data_disk_id = null;
+    row.resources.data_disk_name = null;
     Object.assign(row, { status: 'UPDATING', status_reason: null, kubernetes_version: from.kubernetes_version, platform_version: from.platform_version, template_id: from.template_id, updated_at: s.now() });
     s.event(row.id, 'ClusterRestore', `The cluster goes back to its backup of ${backupTime(from)}`, { user: true, warning: true });
     return ok(s.clusterView(row));
@@ -335,10 +343,9 @@ const HANDLERS: Record<string, Handler> = {
   listNodes: (s, c) => ok(s.nodesOf(clusterOf(s, c).id).map(({ cluster_id: _c, ...n }) => n)),
   listEvents: (s, c) => {
     const id = clusterOf(s, c).id;
-    const rows = s.events.map((e, i) => ({ e, i })).filter(({ e }) => e.cluster_id === id);
-    rows.sort((a, b) => Date.parse(b.e.time) - Date.parse(a.e.time) || b.i - a.i);
-    return ok(rows.slice(0, Number(c.query.limit ?? 100)).map(({ e: { cluster_id: _c, ...e } }) => e));
+    return ok(newest(s.events.filter((e) => e.cluster_id === id), c));
   },
+  listAllEvents: (s, c) => ok(newest(s.events, c)),
 
   listNodeGroups: (s, c) => ok(s.groupsOf(clusterOf(s, c).id).map((g) => s.groupView(g))),
   getNodeGroup: (s, c) => ok(s.groupView(groupOf(s, c))),
@@ -366,6 +373,7 @@ const HANDLERS: Record<string, Handler> = {
       status: 'CREATING' as const,
       status_reason: null,
       autoscaling_group_id: null,
+      autoscaling_group_name: null,
       ...b,
       autoscaling: b.autoscaling ?? false,
       os,

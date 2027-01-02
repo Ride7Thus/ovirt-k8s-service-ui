@@ -141,7 +141,11 @@ describe('mock of ovirt-k8s-service', () => {
     // the way back from an upgrade
     await call('POST', `${at(2)}/upgrade`, { kubernetes_version: '1.36' });
     await tick(4);
-    expect((await call('GET', at(2))).json()).toMatchObject({ status: 'ACTIVE', platform_version: '1.36.8', health: { issues: [] } });
+    expect((await call('GET', at(2))).json()).toMatchObject({
+      status: 'ACTIVE', platform_version: '1.36.8',
+      // the backup before the upgrade was made; the floating IP is still gone
+      health: { issues: [{ code: 'FloatingIPMissing' }] },
+    });
     expect((await restore(2, 6)).json()).toMatchObject({ status: 'UPDATING', platform_version: '1.35.11' });
     expect((await call('DELETE', `${at(2)}/backups/${IDS.backup(6)}`)).statusCode).toBe(409);
     await tick(4);

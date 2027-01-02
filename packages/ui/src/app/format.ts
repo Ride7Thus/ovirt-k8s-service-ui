@@ -3,14 +3,15 @@ import type { Cluster, ClusterStep, Problem } from '@k8s-ui/shared';
 import type { T } from '../i18n';
 import { en, type MessageKey } from '../i18n/en';
 
-const two = (n: number) => String(n).padStart(2, '0');
+// undefined: the locale of the browser, whatever the language of WebAdmin is
+const time = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
-/** "2026-12-28 09:31" in the browser's time zone; "" for a time that is not there. */
+/** "Dec 28, 2026, 9:31 AM" as the browser writes it, in its time zone; "" for a time that is not there. */
 export function formatTime(iso: string | null | undefined): string {
   if (!iso) return '';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
+  return time.format(d);
 }
 
 /** "2 h 5 min", "12 min", "24 s" */
@@ -33,6 +34,9 @@ export function stepSeconds(s: ClusterStep): number | null {
 export function sizeText(x: { cpu: number; memory_gb: number; disk_size_gb: number }, t: T): string {
   return [t('common.vcpus', { n: x.cpu }), t('common.gib', { n: x.memory_gb }), t('common.disk', { n: x.disk_size_gb })].join(' · ');
 }
+
+/** What a cluster is called by its control plane. */
+export const clusterType = (replicas: number): MessageKey => (replicas === 1 ? 'cluster.thin' : replicas === 3 ? 'cluster.standard' : 'cluster.faultTolerant');
 
 /** "3.1 MiB", "12 MiB" */
 export function mibText(bytes: number, t: T): string {

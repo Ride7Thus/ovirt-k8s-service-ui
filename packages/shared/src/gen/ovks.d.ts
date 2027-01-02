@@ -261,7 +261,7 @@ export interface paths {
         put?: never;
         /**
          * Go back to a backup
-         * @description The control plane VM is replaced by one with the data of the backup, on a new disk, and with the version of Kubernetes of then. Everything that was changed in the cluster since is lost; the data on persistent volumes is not touched. It also ends an upgrade that does not come to an end. The Kubernetes API does not answer for some minutes meanwhile. 409 when a node group is newer than the backup.
+         * @description The control plane VM is replaced by one with the data of the backup, on a new disk, and with the version of Kubernetes of then. Of three VMs all are deleted first; then one starts from the backup and two others join it. Everything that was changed in the cluster since is lost; the data on persistent volumes is not touched. It also ends an upgrade that does not come to an end. The Kubernetes API does not answer for some minutes meanwhile. 409 when a node group is newer than the backup.
          */
         post: operations["restoreCluster"];
         delete?: never;
@@ -300,6 +300,23 @@ export interface paths {
         };
         /** The events of a cluster, the newest first */
         get: operations["listEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The events of all clusters, the newest first */
+        get: operations["listAllEvents"];
         put?: never;
         post?: never;
         delete?: never;
@@ -408,7 +425,7 @@ export interface paths {
         put?: never;
         /**
          * The data for the disk of a control plane node, as `etcdutl snapshot restore` takes it
-         * @description For the node that got a `data_disk` with a `snapshot`, and only until it is ready.
+         * @description For the node that got a `snapshot`, and only until it is ready.
          */
         post: operations["getSnapshot"];
         delete?: never;
@@ -634,8 +651,14 @@ export interface components {
          * @example debian-13
          */
         NodeOs: string;
+        /**
+         * @description The processors of the nodes, named as in the label `kubernetes.io/arch`. This version of the service has only images for `amd64`.
+         * @enum {string}
+         */
+        NodeArchitecture: "amd64" | "arm64";
         NodeImage: {
             os: components["schemas"]["NodeOs"];
+            architecture: components["schemas"]["NodeArchitecture"];
             patch: components["schemas"]["PatchVersion"];
             /**
              * Format: uuid
@@ -658,7 +681,7 @@ export interface components {
              * @description The oVirt template of `default_os`, as in `images`
              */
             template_id: string;
-            /** @description One of each operating system */
+            /** @description One of each operating system and architecture, the two together tell them apart */
             images: components["schemas"]["NodeImage"][];
         };
         /** @description The version with its first image, which is the default one */
@@ -821,6 +844,8 @@ export interface components {
             upgrade_available: boolean;
             /** @description The Kubernetes API, e.g. https://203.0.113.10:6443 */
             endpoint: string | null;
+            /** @description The Kubernetes API by name for the VMs in the network of its load balancer, e.g. https://prod-api.ovks.internal:6443. null when that network had no DNS as the cluster was created */
+            internal_endpoint?: string | null;
             /** @description The CA certificate of the cluster, PEM in base64 as in a kubeconfig */
             certificate_authority_data: string | null;
             control_plane: components["schemas"]["ControlPlane"];
@@ -852,7 +877,7 @@ export interface components {
          * @description Later versions add codes; show one you do not know as it is.
          * @enum {string}
          */
-        HealthIssueCode: "NodeBootstrapTimeout" | "NodeIdentityRejected" | "ApiUnreachable" | "ControlPlaneUnhealthy" | "EtcdQuorumLost" | "EtcdMemberUnhealthy" | "AutoscalingUnavailable" | "LoadBalancerError" | "CertificateExpiring" | "BackupFailed";
+        HealthIssueCode: "NodeBootstrapTimeout" | "NodeIdentityRejected" | "ApiUnreachable" | "FloatingIPMissing" | "ControlPlaneUnhealthy" | "EtcdQuorumLost" | "EtcdMemberUnhealthy" | "AutoscalingUnavailable" | "LoadBalancerError" | "CertificateExpiring" | "BackupFailed";
         /** @description The nodes are those of the control plane and the workers */
         ClusterSummary: {
             /** Format: int32 */
@@ -882,10 +907,13 @@ export interface components {
         /** @description The objects of the cluster in the other services; null until they are created */
         ClusterResources: {
             autoscaling_group_id: string | null;
+            autoscaling_group_name: string | null;
             load_balancer_id: string | null;
+            load_balancer_name: string | null;
             floating_ip_id: string | null;
             /** @description The disk of the engine with all data of the cluster (etcd); it outlives the control plane VM */
             data_disk_id: string | null;
+            data_disk_name: string | null;
         };
         Backup: {
             /** Format: uuid */
@@ -960,6 +988,8 @@ export interface components {
             created_at: string;
         };
         Event: {
+            /** Format: uuid */
+            cluster_id: string;
             /** Format: date-time */
             time: string;
             /** @enum {string} */
@@ -1091,6 +1121,7 @@ export interface components {
             /** Format: uuid */
             vnic_profile_id: string | null;
             autoscaling_group_id: string | null;
+            autoscaling_group_name: string | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -1104,8 +1135,16 @@ export interface components {
             bootstrap_key: components["schemas"]["BootstrapKey"];
         };
         BootstrapConfig: {
-            /** @enum {string} */
-            action: "init" | "join-control-plane" | "join";
+            /**
+             * Format: uuid
+             * @description A control plane node connects to the service with it, which reaches the API of the cluster this way
+             */
+            cluster_id: string;
+            /**
+             * @description `restore` is `init` with the data of `snapshot`
+             * @enum {string}
+             */
+            action: "init" | "restore" | "join-control-plane" | "join";
             node_name: string;
             /** @description ovirt://<VM id>, the providerID of the kubelet */
             provider_id: string;
@@ -1117,6 +1156,7 @@ export interface components {
             /** @description What replaces `hosts` once kubeadm is done; empty when they stay */
             hosts_after: components["schemas"]["HostsEntry"][];
             data_disk?: components["schemas"]["DataDisk"];
+            snapshot?: components["schemas"]["DataSnapshot"];
         };
         /** @description A disk of the VM to mount before kubeadm runs. The data on it is of the cluster, not of the VM. */
         DataDisk: {
@@ -1134,7 +1174,7 @@ export interface components {
             may_be_empty: boolean;
             snapshot?: components["schemas"]["DataSnapshot"];
         };
-        /** @description What the data on the disk is made from, once. A disk that has it already is used as it is. */
+        /** @description What the data of etcd is made from, once. A disk that has it already is used as it is. It is in `data_disk`, or beside it for a control plane of several nodes, whose data is on the disks of the VMs. */
         DataSnapshot: {
             /** Format: uuid */
             id: string;
@@ -1975,6 +2015,32 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["OtherError"];
+        };
+    };
+    listAllEvents: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Event"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             422: components["responses"]["Invalid"];
             default: components["responses"]["OtherError"];
         };

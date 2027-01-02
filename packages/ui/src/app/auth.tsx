@@ -39,6 +39,11 @@ const Ctx = createContext<AuthCtx | null>(null);
 
 const tokenStore: { current: string | null } = { current: null };
 
+/** Asks the plugin to open a place of WebAdmin, and a page in the UI behind it. */
+export function openInWebAdmin(to: { place: string; ui?: { path: string; hash: string } }) {
+  window.parent.postMessage({ type: `${PREFIX}:open`, place: to.place, path: to.ui?.path, hash: to.ui?.hash }, window.location.origin);
+}
+
 export function isEmbedded(): boolean {
   const params = new URLSearchParams(window.location.search);
   if (params.get('embedded') === '1') return true;

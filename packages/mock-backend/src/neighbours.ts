@@ -7,15 +7,17 @@ import type { Session } from './state';
 
 const API = '/ovirt-engine/api';
 const ref = (kind: string, id: string | undefined) => (id ? { id, href: `${API}/${kind}/${id}` } : undefined);
+const DATA_CENTER = { id: '00000000-0000-4000-8000-0000000dc001', name: 'Default' };
 const BLANK_TEMPLATE_ID = '00000000-0000-0000-0000-000000000000';
 
 export const ENGINE_LISTS: Record<string, { op: string; body: (s: Session) => unknown }> = {
   clusters: { op: 'listClusters', body: (s) => ({ cluster: s.engine.clusters.map((c) => ({ ...ref('clusters', c.id), name: c.name })) }) },
-  networks: { op: 'listNetworks', body: (s) => ({ network: s.engine.networks.map((n) => ({ ...ref('networks', n.id), name: n.name })) }) },
+  networks: { op: 'listNetworks', body: (s) => ({ network: s.engine.networks.map((n) => ({ ...ref('networks', n.id), name: n.name, data_center: ref('datacenters', DATA_CENTER.id) })) }) },
+  datacenters: { op: 'listDataCenters', body: () => ({ data_center: [{ ...ref('datacenters', DATA_CENTER.id), name: DATA_CENTER.name }] }) },
   vnicprofiles: {
     op: 'listVnicProfiles',
     body: (s) => ({
-      vnic_profile: s.engine.vnicProfiles.map((p) => ({ ...ref('vnicprofiles', p.id), name: p.name, network: ref('networks', s.engine.networks.find((n) => n.name === p.network)?.id) })),
+      vnic_profile: s.engine.vnicProfiles.map((p) => ({ ...ref('vnicprofiles', p.id), name: p.name, description: p.description, network: ref('networks', s.engine.networks.find((n) => n.name === p.network)?.id) })),
     }),
   },
   templates: {

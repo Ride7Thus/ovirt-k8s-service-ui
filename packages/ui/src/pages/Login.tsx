@@ -1,6 +1,7 @@
-import { ActionGroup, Alert, Bullseye, Button, Card, CardBody, CardTitle, Form, FormGroup, TextInput } from '@patternfly/react-core';
+import { ActionGroup, Bullseye, Button, Card, CardBody, CardTitle, Form, FormGroup, TextInput } from '@patternfly/react-core';
 import { useState, type FormEvent } from 'react';
 import { errorMessage } from '@k8s-ui/shared';
+import { Alert } from '../components/Alert';
 import { useAuth } from '../app/auth';
 import { useT } from '../i18n';
 

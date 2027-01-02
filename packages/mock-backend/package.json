@@ -1,6 +1,6 @@
 {
   "name": "@k8s-ui/mock-backend",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "In-memory ovirt-k8s-service API v1 + fake engine API + fake ovirt-provider-ovn (Keystone, networking), validated against contracts/ovks-v1.yaml",

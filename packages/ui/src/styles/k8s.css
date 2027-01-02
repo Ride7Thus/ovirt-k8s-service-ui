@@ -69,3 +69,62 @@
 .pf-v5-c-modal-box__body > :last-child {
   margin-bottom: 8px;
 }
+
+/* the last events on the dashboard */
+.k8s-live-events {
+  max-height: 420px;
+  overflow-y: auto;
+  font-size: 12px;
+}
+.k8s-live-events > li {
+  padding: 6px 0;
+  border-bottom: 1px solid #e5e5e5;
+}
+.k8s-live-event-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.k8s-live-event-head > :last-child {
+  white-space: nowrap;
+}
+.k8s-ssh-keys {
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+
+/* the width of the theme, which the styles of the form itself override; a label and its question mark stay on one line */
+.pf-v5-c-form.pf-m-horizontal {
+  --pf-v5-c-form--m-horizontal__group-label--md--GridColumnWidth: 190px;
+}
+
+/* a question mark that tells what a field is for */
+.k8s-hint {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 2px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--ovirt-muted);
+  font-size: 13px;
+  line-height: 1;
+  vertical-align: middle;
+  cursor: help;
+}
+.pf-v5-c-form__group-label-help .k8s-hint {
+  margin-left: 0;
+}
+.k8s-hint:hover,
+.k8s-hint:focus-visible {
+  color: var(--pf-v5-global--primary-color--100);
+}
+.k8s-hinted {
+  display: flex;
+  align-items: flex-start;
+}
+.k8s-review-bar .k8s-hinted {
+  flex-shrink: 0;
+  align-items: center;
+}

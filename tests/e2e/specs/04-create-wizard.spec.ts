@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { IDS } from '@k8s-ui/mock-backend';
 import { dialog, expect, selectByText, shot, test } from '../helpers/fixtures';
-import { injectFault, mockState, newSession } from '../helpers/mock';
+import { injectFault, mockState, newSession, tick } from '../helpers/mock';
 
 const S = '04-create-wizard';
 const KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f ops@example';
@@ -18,6 +18,8 @@ async function open(page: Page, name = 'web') {
 
 async function network(page: Page) {
   await next(page).click();
+  // those of the groups of ovirt-autoscaling are not to be chosen
+  await expect(page.locator('#wiz-vnic option', { hasText: 'asg-' })).toHaveCount(0);
   await selectByText(page.locator('#wiz-vnic'), 'k8s-nodes (k8s-nodes)');
   await page.locator('#wiz-subnet-k8s-nodes-v4').check();
 }
@@ -46,6 +48,8 @@ test.describe('Create cluster', () => {
     await page.locator('#wiz-tags-value-0').fill('test');
     await shot(page, S, '01-details');
 
+    // the cluster of oVirt by its name, not by the template it comes from
+    await expect(page.locator('#wiz-ovirt-cluster option').first()).toHaveText('Default (default)');
     await next(page).click();
     await expect(next(page)).toBeDisabled();
     await selectByText(page.locator('#wiz-vnic'), 'k8s-nodes (k8s-nodes)');
@@ -53,15 +57,19 @@ test.describe('Create cluster', () => {
     await expect(page.getByTestId('wiz-subnets').getByRole('radio')).toHaveCount(1);
     await page.locator('#wiz-subnet-k8s-nodes-v4').check();
     await expect(page.locator('#wiz-external')).toHaveValue(IDS.network(6));
-    await expect(page.locator('#wiz-vip-subnet option')).toHaveText(['the one of the nodes', 'k8s-vip-v4 — 10.0.1.0/24 (k8s-vip)']);
+    await expect(page.locator('#wiz-vip-subnet option')).toHaveText(['k8s-nodes-v4 — 10.0.0.0/24 (the one of the nodes)', 'k8s-vip-v4 — 10.0.1.0/24 (k8s-vip)']);
     await selectByText(page.locator('#wiz-vip-subnet'), 'k8s-vip-v4');
     await shot(page, S, '02-network');
 
     await next(page).click();
-    await expect(page.locator('#wiz-replicas-1')).toBeChecked();
-    await expect(page.locator('#wiz-replicas-3')).toBeDisabled();
-    await expect(wizard(page)).toContainText('1: thin cluster');
-    await expect(wizard(page)).toContainText('all data is on one disk. Up to 10 workers.');
+    await expect(page.locator('#wiz-replicas')).toHaveValue('1');
+    await expect(page.locator('#wiz-replicas option')).toHaveText([
+      'Thin cluster (1 control plane node)',
+      'Standard cluster (3 control plane nodes)',
+      'Fault-tolerant cluster (5 control plane nodes), not available yet',
+    ]);
+    await expect(page.locator('#wiz-replicas option[value="5"]')).toBeDisabled();
+    await expect(wizard(page).getByRole('button', { name: 'all data is on one disk. Up to 10 workers.' })).toBeVisible();
     await page.locator('#wiz-ssh').fill(KEY);
     await shot(page, S, '03-control-plane');
 
@@ -77,7 +85,7 @@ test.describe('Create cluster', () => {
     await expect(yaml).toContainText('kubernetes_version: "1.37"');
     await expect(yaml).toContainText(`- ${KEY}`);
     await expect(yaml).toContainText('node_group:\n  name: workers', { useInnerText: true });
-    await expect(wizard(page)).toContainText('not a Kubernetes manifest');
+    await expect(wizard(page).getByRole('button', { name: 'not a Kubernetes manifest' })).toBeVisible();
     await shot(page, S, '06-review-yaml');
 
     await create(page).click();
@@ -98,6 +106,34 @@ test.describe('Create cluster', () => {
       control_plane: { replicas: 1, cpu: 2, memory_gb: 4, disk_size_gb: 40 },
     });
     expect(state.groups.find((g) => g.cluster_id === c.id)).toMatchObject({ name: 'workers', scaling: { min_size: 1, desired_size: 2, max_size: 5 } });
+  });
+
+  test('three control plane VMs, which are restored all at once', async ({ page, openApp }) => {
+    const token = await openApp('/clusters');
+    await open(page);
+    await network(page);
+    await next(page).click();
+    await page.locator('#wiz-replicas').selectOption('3');
+    for (let i = 0; i < 2; i++) await next(page).click();
+    await create(page).click();
+    await expect(page.getByTestId('page-title')).toHaveText('web');
+    expect((await mockState(token)).clusters.find((c) => c.name === 'web')!.control_plane.replicas).toBe(3);
+    await tick(token, 20);
+    await page.reload();
+    await expect(page.getByTestId('fields').first()).toContainText('Active');
+    await page.getByTestId('tab-backups').click();
+    await page.getByTestId('backup-new').click();
+    await tick(token);
+    await page.reload();
+    const rows = page.getByTestId('list-backups').getByRole('row');
+    await expect(rows.nth(1)).toContainText('Available');
+    await rows.nth(1).click();
+    await page.getByTestId('action-restore').click();
+    await expect(dialog(page, 'backup-restore')).toContainText('All 3 control plane VMs are deleted');
+    await page.locator('#restore-name').fill('web');
+    await page.getByTestId('dialog-ok').click();
+    await page.getByTestId('tab-general').click();
+    await expect(page.getByTestId('cluster-updating')).toContainText('During a restore it does not answer');
   });
 
   test('subnets that lead nowhere cannot be chosen; another network is a warning', async ({ page, openApp }) => {
@@ -220,6 +256,7 @@ test.describe('Create cluster', () => {
     await open(page);
     await expect(page.locator('#wiz-ovirt-cluster')).toHaveAttribute('placeholder', '00000000-0000-0000-0000-000000000000');
     await next(page).click();
+    await expect(page.getByTestId('wiz-no-provider')).toContainText('The ovirt-provider-ovn answered 503');
     await page.locator('#wiz-vnic').fill('k8s-nodes');
     await expect(page.getByTestId('error-vnic')).toContainText('An ID');
     await page.locator('#wiz-vnic').fill(IDS.profile(1));

@@ -173,6 +173,14 @@
       plugin.handlers.MessageReceived(ev.data, ev.source);
     });
 
+    // the places of the plugins of the neighbours, and WebAdmin's own ones by their history token
+    places.autoscaling = { url: '/ovirt-autoscaling-ui/', label: 'Autoscaling', primary: 'compute' };
+    places.ovn = { url: '/ovirt-provider-ovn-ui/', label: 'OVN', primary: 'network' };
+    window.addEventListener('hashchange', function () {
+      var token = decodeURIComponent(location.hash.slice(1));
+      if (!showPlace(token)) showBuiltin(token, token);
+    });
+
     // --- load the plugin like WebAdmin does: descriptor config + hidden host page
     fetch('harness/kubernetes.json').then(function (r) { return r.json(); }).then(function (desc) {
       plugin.config = desc.config || {};

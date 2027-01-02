@@ -115,6 +115,8 @@ export async function shot(page: Page, section: string, name: string, opts: { fu
  */
 export async function selectRow(page: Page, listId: string, text: string | RegExp) {
   const row = page.getByTestId(`list-${listId}`).getByRole('row').filter({ hasText: text }).first();
+  // a tooltip of the last click may lie over the row
+  await page.mouse.move(0, 0);
   // a click on the selected row deselects it
   if ((await row.getAttribute('aria-selected')) !== 'true') await row.locator('td:not(:has(a))').first().click();
   await expect(row).toHaveAttribute('aria-selected', 'true');

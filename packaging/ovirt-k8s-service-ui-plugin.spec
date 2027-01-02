@@ -163,6 +163,15 @@ systemctl enable %{service}.service >/dev/null 2>&1 || :
 %{_unitdir}/%{service}.service
 
 %changelog
+* Fri Jan 01 2027 Ride7Thus - 0.1.1-1
+- Objects of oVirt, ovirt-autoscaling and ovirt-provider-ovn are links with
+  their names instead of IDs; a VM opens the filtered list of Virtual Machines
+- Live events of all clusters on the dashboard
+- Dates in the locale of the browser, SSH keys behind a button
+- The creation wizard and the state of the service tell which neighbour does not
+  answer; no vNIC profiles of ovirt-autoscaling to choose from
+- What a field is for is behind a question mark next to its name
+
 * Mon Dec 28 2026 Ride7Thus - 0.1.0-1
 - Compute -> Kubernetes for ovirt-k8s-service: clusters with a creation wizard,
   progress and problems, kubeconfig, node groups, nodes, events; the catalog of

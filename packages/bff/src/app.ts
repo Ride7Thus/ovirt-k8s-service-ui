@@ -25,6 +25,8 @@ import type { Config } from './config';
 
 const HOP_BY_HOP = new Set(['connection', 'keep-alive', 'transfer-encoding', 'upgrade', 'content-length', 'content-encoding']);
 const BLANK_TEMPLATE_ID = '00000000-0000-0000-0000-000000000000';
+/** the description ovirt-autoscaling gives to the vNIC profiles of its groups */
+const MANAGED = /^managed by ovirt-autoscaling\b/;
 const API_PREFIX = '/api/ovks';
 
 /**
@@ -136,16 +138,24 @@ export function buildApp(cfg: Config, logTo?: { write(line: string): void }): Fa
     const networks = get('networks', 'network');
     // looked at only with the profiles: without this a refusal would be an unhandled rejection
     networks.catch(() => undefined);
+    const dataCenters = get('datacenters', 'data_center');
+    dataCenters.catch(() => undefined);
     const lists = await Promise.allSettled([get('clusters', 'cluster'), Promise.all([get('vnicprofiles', 'vnic_profile'), networks]).then(([p]) => p), get('templates', 'template')]);
     const failed = lists.filter((l) => l.status === 'rejected');
     if (failed.length === lists.length) throw failed[0].reason;
     lists.forEach((l, i) => l.status === 'rejected' && req.log.warn({ err: l.reason }, `engine ${names[i]} not available`));
     const [clusters, profiles, templates] = lists.map((l) => (l.status === 'fulfilled' ? l.value : []));
-    const networkNames = new Map((await networks.catch(() => [])).map((n) => [n.id as string, n.name as string]));
+    const networkOf = new Map((await networks.catch(() => [])).map((n) => [n.id as string, n]));
+    const dataCenterNames = new Map((await dataCenters.catch(() => [])).map((d) => [d.id as string, d.name as string]));
     const clusterNames = new Map(clusters.map((c) => [c.id as string, c.name as string]));
     return {
       clusters: clusters.map((c) => ({ id: c.id, name: c.name })).sort(byName),
-      vnicProfiles: profiles.map((p) => ({ id: p.id, name: p.name, network: networkNames.get(p.network?.id) })).sort(byName),
+      vnicProfiles: profiles
+        .map((p) => {
+          const network = networkOf.get(p.network?.id);
+          return { id: p.id, name: p.name, network: network?.name, dataCenter: dataCenterNames.get(network?.data_center?.id), managed: MANAGED.test(p.description ?? '') || undefined };
+        })
+        .sort(byName),
       templates: templates
         .filter((t) => t.id !== BLANK_TEMPLATE_ID)
         .map((t) => {

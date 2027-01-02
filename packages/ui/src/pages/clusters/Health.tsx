@@ -1,10 +1,12 @@
 // What stands above the fields of a cluster: how far its creation is, and its problems.
-import { Alert, Stack, StackItem } from '@patternfly/react-core';
+import { Stack, StackItem } from '@patternfly/react-core';
 import { CheckCircleIcon, ExclamationCircleIcon, InProgressIcon, MinusIcon, OutlinedClockIcon } from '@patternfly/react-icons';
 import type { ReactNode } from 'react';
 import type { Cluster, ClusterStep, HealthIssue } from '@k8s-ui/shared';
+import { Alert } from '../../components/Alert';
 import { duration, issueTitle, known, stepSeconds } from '../../app/format';
-import { Mono, NameLink } from '../../components/Bits';
+import { NameLink } from '../../components/Bits';
+import { ResourceIds } from '../../components/External';
 import { useT } from '../../i18n';
 
 const ICONS: Record<ClusterStep['state'], ReactNode> = {
@@ -43,7 +45,7 @@ export function Progress({ cluster }: { cluster: Cluster }) {
 }
 
 /** A problem in plain words, the message of the service and what to do; a code of a later version as it is. */
-function Issue({ issue }: { issue: HealthIssue }) {
+function Issue({ cluster, issue }: { cluster: Cluster; issue: HealthIssue }) {
   const { t } = useT();
   const hint = `issue.${issue.code}.hint`;
   return (
@@ -51,7 +53,7 @@ function Issue({ issue }: { issue: HealthIssue }) {
       <p>{issue.message}</p>
       {issue.resource_ids.length > 0 && (
         <p>
-          <Mono>{issue.resource_ids.join(', ')}</Mono>
+          <ResourceIds cluster={cluster} ids={issue.resource_ids} />
         </p>
       )}
       {known(hint) && <p>{t(hint)}</p>}
@@ -81,13 +83,13 @@ export function Health({ cluster }: { cluster: Cluster }) {
         <StackItem>
           <Alert variant="info" isInline title={t('cluster.updating')} data-testid="cluster-updating">
             <p>{cluster.status_reason}</p>
-            <p>{t('cluster.updatingHelp')}</p>
+            <p>{t(cluster.control_plane.replicas > 1 ? 'cluster.updatingHelpMany' : 'cluster.updatingHelp')}</p>
           </Alert>
         </StackItem>
       )}
       {cluster.health.issues.map((issue, i) => (
         <StackItem key={i}>
-          <Issue issue={issue} />
+          <Issue cluster={cluster} issue={issue} />
         </StackItem>
       ))}
       {creating && (

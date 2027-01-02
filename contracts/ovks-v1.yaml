@@ -471,7 +471,8 @@ paths:
       summary: Go back to a backup
       description: >-
         The control plane VM is replaced by one with the data of the backup, on a new disk, and with the
-        version of Kubernetes of then. Everything that was changed in the cluster since is lost; the data
+        version of Kubernetes of then. Of three VMs all are deleted first; then one starts from the backup
+        and two others join it. Everything that was changed in the cluster since is lost; the data
         on persistent volumes is not touched. It also ends an upgrade that does not come to an end. The
         Kubernetes API does not answer for some minutes meanwhile. 409 when a node group is newer than
         the backup.
@@ -537,6 +538,28 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/OtherError'}
+
+  /v1/events:
+    get:
+      tags: [clusters]
+      summary: The events of all clusters, the newest first
+      operationId: listAllEvents
+      parameters:
+        - name: limit
+          in: query
+          schema: {type: integer, format: int32, minimum: 1, maximum: 1000, default: 100}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Event'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
         '422': {$ref: '#/components/responses/Invalid'}
         default: {$ref: '#/components/responses/OtherError'}
 
@@ -721,7 +744,7 @@ paths:
     post:
       tags: [nodes]
       summary: The data for the disk of a control plane node, as `etcdutl snapshot restore` takes it
-      description: For the node that got a `data_disk` with a `snapshot`, and only until it is ready.
+      description: For the node that got a `snapshot`, and only until it is ready.
       operationId: getSnapshot
       security:
         - instanceToken: []
@@ -1195,11 +1218,18 @@ components:
       pattern: ^[a-z][a-z0-9]*(-[a-z0-9]+(\.[a-z0-9]+)*)*$
       x-message: must be an operating system, e.g. debian-13
       example: debian-13
+    NodeArchitecture:
+      type: string
+      enum: [amd64, arm64]
+      description: >-
+        The processors of the nodes, named as in the label `kubernetes.io/arch`. This version of the
+        service has only images for `amd64`.
     NodeImage:
       type: object
-      required: [os, patch, template_id]
+      required: [os, architecture, patch, template_id]
       properties:
         os: {$ref: '#/components/schemas/NodeOs'}
+        architecture: {$ref: '#/components/schemas/NodeArchitecture'}
         patch: {$ref: '#/components/schemas/PatchVersion'}
         template_id:
           type: string
@@ -1226,7 +1256,7 @@ components:
           description: The oVirt template of `default_os`, as in `images`
         images:
           type: array
-          description: One of each operating system
+          description: One of each operating system and architecture, the two together tell them apart
           items: {$ref: '#/components/schemas/NodeImage'}
     KubernetesVersionCreate:
       type: object
@@ -1435,6 +1465,12 @@ components:
           type: string
           nullable: true
           description: The Kubernetes API, e.g. https://203.0.113.10:6443
+        internal_endpoint:
+          type: string
+          nullable: true
+          description: >-
+            The Kubernetes API by name for the VMs in the network of its load balancer, e.g.
+            https://prod-api.ovks.internal:6443. null when that network had no DNS as the cluster was created
         certificate_authority_data:
           type: string
           nullable: true
@@ -1477,6 +1513,7 @@ components:
         - NodeBootstrapTimeout
         - NodeIdentityRejected
         - ApiUnreachable
+        - FloatingIPMissing
         - ControlPlaneUnhealthy
         - EtcdQuorumLost
         - EtcdMemberUnhealthy
@@ -1528,15 +1565,25 @@ components:
     ClusterResources:
       type: object
       description: The objects of the cluster in the other services; null until they are created
-      required: [autoscaling_group_id, load_balancer_id, floating_ip_id, data_disk_id]
+      required:
+        - autoscaling_group_id
+        - autoscaling_group_name
+        - load_balancer_id
+        - load_balancer_name
+        - floating_ip_id
+        - data_disk_id
+        - data_disk_name
       properties:
         autoscaling_group_id: {type: string, nullable: true}
+        autoscaling_group_name: {type: string, nullable: true}
         load_balancer_id: {type: string, nullable: true}
+        load_balancer_name: {type: string, nullable: true}
         floating_ip_id: {type: string, nullable: true}
         data_disk_id:
           type: string
           nullable: true
           description: The disk of the engine with all data of the cluster (etcd); it outlives the control plane VM
+        data_disk_name: {type: string, nullable: true}
     Backup:
       type: object
       required: [id, status, status_reason, reason, kubernetes_version, platform_version, size_bytes, user, created_at, finished_at]
@@ -1628,8 +1675,9 @@ components:
         created_at: {type: string, format: date-time}
     Event:
       type: object
-      required: [time, type, reason, message, resource_id, user]
+      required: [cluster_id, time, type, reason, message, resource_id, user]
       properties:
+        cluster_id: {type: string, format: uuid}
         time: {type: string, format: date-time}
         type:
           type: string
@@ -1779,6 +1827,7 @@ components:
         - ovirt_cluster_id
         - vnic_profile_id
         - autoscaling_group_id
+        - autoscaling_group_name
         - created_at
         - updated_at
       properties:
@@ -1804,6 +1853,7 @@ components:
         ovirt_cluster_id: {type: string, format: uuid, nullable: true}
         vnic_profile_id: {type: string, format: uuid, nullable: true}
         autoscaling_group_id: {type: string, nullable: true}
+        autoscaling_group_name: {type: string, nullable: true}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
 
@@ -1824,12 +1874,17 @@ components:
         bootstrap_key: {$ref: '#/components/schemas/BootstrapKey'}
     BootstrapConfig:
       type: object
-      required: [action, node_name, provider_id, files, kubeadm_config, hosts, hosts_after]
+      required: [action, cluster_id, node_name, provider_id, files, kubeadm_config, hosts, hosts_after]
       properties:
+        cluster_id:
+          type: string
+          format: uuid
+          description: A control plane node connects to the service with it, which reaches the API of the cluster this way
         action:
           type: string
           x-go-type-name: BootstrapAction
-          enum: [init, join-control-plane, join]
+          enum: [init, restore, join-control-plane, join]
+          description: '`restore` is `init` with the data of `snapshot`'
         node_name: {type: string}
         provider_id: {type: string, description: 'ovirt://<VM id>, the providerID of the kubelet'}
         files:
@@ -1845,6 +1900,7 @@ components:
           description: What replaces `hosts` once kubeadm is done; empty when they stay
           items: {$ref: '#/components/schemas/HostsEntry'}
         data_disk: {$ref: '#/components/schemas/DataDisk'}
+        snapshot: {$ref: '#/components/schemas/DataSnapshot'}
     DataDisk:
       type: object
       description: A disk of the VM to mount before kubeadm runs. The data on it is of the cluster, not of the VM.
@@ -1859,7 +1915,8 @@ components:
     DataSnapshot:
       type: object
       description: >-
-        What the data on the disk is made from, once. A disk that has it already is used as it is.
+        What the data of etcd is made from, once. A disk that has it already is used as it is. It is in
+        `data_disk`, or beside it for a control plane of several nodes, whose data is on the disks of the VMs.
       required: [id, size_bytes, sha256]
       properties:
         id: {type: string, format: uuid}

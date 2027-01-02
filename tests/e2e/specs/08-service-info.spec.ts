@@ -26,7 +26,7 @@ test.describe('Service info', () => {
     await injectFault(token, 'provider:createToken', 503, 'Service Unavailable', 5);
     await injectFault(token, 'engine:listTemplates', 403, 'Forbidden', 5);
     await openApp('/service', { token });
-    await expect(page.getByTestId('controller-state')).toContainText('Not healthy');
+    await expect(page.getByTestId('controller-state')).toContainText('Not healthyNothing changes in the clusters now');
     await expect(page.getByTestId('dependency-provider-ovn')).toContainText('connection refused');
     await expect(page.getByTestId('provider-state')).toContainText('not available: The ovirt-provider-ovn answered 503');
     await expect(page.getByTestId('engine-state')).toContainText('the engine did not give: templates');

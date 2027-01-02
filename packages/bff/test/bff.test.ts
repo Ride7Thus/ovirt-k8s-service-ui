@@ -83,7 +83,8 @@ describe('the catalogs', () => {
     const c = (await get('/api/engine/catalog', await session())).json() as EngineCatalog;
     expect(c.unavailable).toEqual([]);
     expect(c.clusters.map((x) => x.name)).toEqual(['Default', 'Edge']);
-    expect(c.vnicProfiles.find((x) => x.name === 'k8s-nodes-limited')).toMatchObject({ network: 'k8s-nodes' });
+    expect(c.vnicProfiles.find((x) => x.name === 'k8s-nodes-limited')).toMatchObject({ network: 'k8s-nodes', dataCenter: 'Default' });
+    expect(c.vnicProfiles.filter((x) => x.managed).map((x) => x.name)).toEqual(['asg-ovks-1f0c2b7a-control-plane-nic1']);
     // without Blank
     expect(c.templates).toHaveLength(7);
     expect(c.templates.find((x) => x.name === 'web-template')).toMatchObject({ version: '2', cluster: 'Edge', status: 'ok' });

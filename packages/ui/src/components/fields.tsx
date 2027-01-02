@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { sshKeys, type EngineItem } from '@k8s-ui/shared';
 import { problemText } from '../app/format';
 import { useT } from '../i18n';
+import { hint } from './Hint';
 
 function helper(variant: 'default' | 'error' | 'warning', text: ReactNode, testId?: string) {
   return (
@@ -20,7 +21,8 @@ function helper(variant: 'default' | 'error' | 'warning', text: ReactNode, testI
 export const fieldError = (text: ReactNode, id?: string) => helper('error', text, id && `error-${id}`);
 /** A caution that does not block the dialog. */
 export const fieldWarning = (text: ReactNode, id?: string) => helper('warning', text, id && `warning-${id}`);
-export const fieldHelp = (text: ReactNode) => helper('default', text);
+/** What is so now; what a field is for goes into a Hint. */
+export const fieldNote = (text: ReactNode) => helper('default', text);
 
 /** Width of a short field: PF puts `style` of TextInput / FormSelect on the inner element, not on its wrapper. */
 export function Narrow({ width = 140, children }: { width?: number; children: ReactNode }) {
@@ -35,6 +37,7 @@ export function TextField({
   onChange,
   error,
   help,
+  note,
   isRequired,
   isDisabled,
   strict,
@@ -47,7 +50,10 @@ export function TextField({
   value: string;
   onChange: (v: string) => void;
   error?: string;
-  help?: ReactNode;
+  /** what the field is for, behind a question mark */
+  help?: string;
+  /** what is so now, under the field */
+  note?: string;
   isRequired?: boolean;
   isDisabled?: boolean;
   strict?: boolean;
@@ -58,9 +64,9 @@ export function TextField({
   const shown = error && (strict || value) ? error : undefined;
   const input = <TextInput id={id} value={value} onChange={(_e, v) => onChange(v)} validated={shown ? 'error' : 'default'} isDisabled={isDisabled} placeholder={placeholder} autoFocus={autoFocus} isRequired={isRequired} />;
   return (
-    <FormGroup label={label} fieldId={id} isRequired={isRequired}>
+    <FormGroup label={label} labelIcon={hint(help)} fieldId={id} isRequired={isRequired}>
       {width ? <Narrow width={width}>{input}</Narrow> : input}
-      {shown ? fieldError(shown, id) : help ? fieldHelp(help) : null}
+      {shown ? fieldError(shown, id) : note ? fieldNote(note) : null}
     </FormGroup>
   );
 }
@@ -114,9 +120,9 @@ export function SshKeysField({ id, value, onChange, help, error }: { id: string;
   const { problem } = sshKeys(value);
   const shown = problem ? problemText(problem, t) : error;
   return (
-    <FormGroup label={t('cluster.sshKeys')} fieldId={id}>
+    <FormGroup label={t('cluster.sshKeys')} labelIcon={hint(help)} fieldId={id}>
       <TextArea id={id} className="k8s-script-input" value={value} onChange={(_e, v) => onChange(v)} rows={4} placeholder="ssh-ed25519 AAAA… user@host" validated={shown ? 'error' : 'default'} resizeOrientation="vertical" />
-      {shown ? fieldError(shown, id) : fieldHelp(help)}
+      {shown ? fieldError(shown, id) : null}
     </FormGroup>
   );
 }

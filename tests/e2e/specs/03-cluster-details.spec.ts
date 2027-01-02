@@ -17,13 +17,31 @@ test.describe('Cluster', () => {
     const fields = page.getByTestId('fields').first();
     await expect(fields).toContainText('1.37 (1.37.4)');
     await expect(fields).toContainText('rocky-9');
+    await expect(page.getByTestId('internal-endpoint')).toContainText('https://prod-api.ovks.internal:6443');
     await expect(fields).toContainText('k8s-vip-v4 — 10.0.1.0/24');
     await expect(fields).toContainText('internet');
-    await expect(fields).toContainText('admin@example');
-    await expect(page.getByTestId('lb-id')).toContainText(IDS.other(12));
-    await expect(page.getByTestId('data-disk-id')).toContainText(IDS.other(14));
+    const short = IDS.cluster(1).slice(0, 8);
+    const link = async (testId: string, name: string, href: string) => {
+      await expect(page.getByTestId(testId)).toHaveText(name);
+      await expect(page.getByTestId(testId)).toHaveAttribute('href', href);
+    };
+    await link('asg-id', `ovks-${short}-control-plane`, `/ovirt-autoscaling-ui/#/groups/${IDS.other(11)}`);
+    await link('lb-id', `ovks-${short}-api`, `/ovirt-provider-ovn-ui/#/load-balancers/${IDS.other(12)}`);
+    await expect(page.getByTestId('lb-id')).toHaveAttribute('title', IDS.other(12));
+    await expect(page.getByTestId('fip-id')).toHaveAttribute('href', `/ovirt-provider-ovn-ui/#/floating-ips/${IDS.other(13)}`);
+    await link('data-disk-id', `ovks-${short}-data`, `/ovirt-engine/webadmin/#disks;search=ovks-${short}-data`);
+    await expect(fields.getByRole('link', { name: 'k8s-vip-v4' })).toHaveAttribute('href', /ovirt-provider-ovn-ui\/#\/subnets\//);
+    await expect(fields.locator('a[href*="vnicProfiles-virtual_machines;name="]')).toHaveAttribute('href', /;dataCenter=Default;network=/);
+    await expect(page.getByTestId('issue-LoadBalancerError').getByRole('link')).toHaveText(`ovks-${short}-api`);
+    // the key only when asked for
+    await expect(fields).not.toContainText('ssh-');
     await expect(page.getByTestId('progress')).toHaveCount(0);
     await shot(page, S, '01-general');
+    await page.getByTestId('ssh-keys-toggle').click();
+    await expect(page.getByTestId('ssh-keys')).toContainText('admin@example');
+    await shot(page, S, '01-general-ssh-key');
+    await page.getByTestId('ssh-keys-toggle').click();
+    await expect(page.getByTestId('ssh-keys')).toHaveCount(0);
     const [file] = await Promise.all([page.waitForEvent('download'), page.getByTestId('download-ca').click()]);
     expect(file.suggestedFilename()).toBe('prod-ca.crt');
     expect(readFileSync(await file.path(), 'utf8')).toContain('BEGIN CERTIFICATE');
@@ -135,6 +153,8 @@ test.describe('Cluster', () => {
   test('a cluster that cannot be backed up', async ({ page, openApp }) => {
     await openApp(at(2));
     await expect(page.getByTestId('issue-BackupFailed')).toContainText('no space left on device');
+    await expect(page.getByTestId('issue-FloatingIPMissing')).toContainText('The users cannot reach the cluster');
+    await expect(page.getByTestId('internal-endpoint')).toHaveCount(0);
     await page.getByTestId('tab-backups').click();
     await expect(page.getByTestId('list-backups')).toContainText('no space left on device');
     await shot(page, S, '11-backup-failed');
