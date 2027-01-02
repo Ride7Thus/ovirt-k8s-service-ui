@@ -156,6 +156,9 @@
 .k8s-balancer-address {
   margin-left: auto;
 }
+.k8s-balancer-address + .k8s-balancer-address {
+  margin-left: 12px;
+}
 .k8s-balancer-actions {
   display: flex;
   justify-content: flex-end;

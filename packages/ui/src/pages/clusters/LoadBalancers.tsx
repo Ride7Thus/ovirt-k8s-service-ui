@@ -135,6 +135,11 @@ function Balancer({ balancer: b }: { balancer: LoadBalancer }) {
         <span className="k8s-balancer-address">
           {t('balancer.address')}: {b.address ? <Copy text={b.address} /> : <Muted>{t('balancer.noAddress')}</Muted>}
         </span>
+        <span className="k8s-balancer-address" data-testid="balancer-allowed">
+          {t('balancer.allowed')}:{' '}
+          {b.allowed_cidrs === null ? <Muted>{t('balancer.allowedUnreadable')}</Muted> : b.allowed_cidrs.length ? b.allowed_cidrs.join(', ') : <Muted>{t('balancer.allowedAll')}</Muted>}
+          {hint(t('balancer.allowedHelp'))}
+        </span>
       </header>
       {b.status_reason && <div className="k8s-reason">{b.status_reason}</div>}
       {b.listeners.map((l) => l.problem && <Problem key={`l-${l.name}`} title={t('balancer.listenerProblem', { name: l.name })} text={l.problem} />)}

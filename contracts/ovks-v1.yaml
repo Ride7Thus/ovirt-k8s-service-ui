@@ -1210,7 +1210,8 @@ components:
       properties:
         name:
           type: string
-          enum: [autoscaling, provider-ovn, engine]
+          enum: [autoscaling, provider-ovn, engine, loadbalancing]
+          description: loadbalancing is there only when it is configured. Clusters are created without it, too
         state:
           type: string
           enum: [Ok, Unavailable, TooOld]
@@ -1639,12 +1640,17 @@ components:
     LoadBalancer:
       type: object
       description: The application load balancer of a Gateway
-      required: [id, namespace, name, internal, address, status, status_reason, listeners, routes, rules, services]
+      required: [id, namespace, name, internal, allowed_cidrs, address, status, status_reason, listeners, routes, rules, services]
       properties:
         id: {type: string, nullable: true, description: The one in ovirt-loadbalancing-provider; null before it is made}
         namespace: {type: string, description: Of the Gateway}
         name: {type: string, description: Of the Gateway}
         internal: {type: boolean, description: Only the VMs in the networks behind the router reach it}
+        allowed_cidrs:
+          type: array
+          nullable: true
+          description: Who may connect, empty for everybody. null when the annotation of the Gateway cannot be read
+          items: {type: string, example: 203.0.113.0/24}
         address: {type: string, nullable: true, description: 'Where its users reach it: the floating IP, or its own address when it is internal'}
         status:
           type: string

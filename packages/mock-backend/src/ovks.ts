@@ -61,7 +61,7 @@ function versionOf(s: Session, c: Call) {
 
 /** Refuses while a service a cluster needs is missing or too old. */
 function ready(s: Session) {
-  for (const d of s.info.dependencies) if (d.state !== 'Ok') throw new HttpError(502, `no cluster can be created: ${d.name}: ${d.message}`);
+  for (const d of s.info.dependencies) if (d.state !== 'Ok' && d.name !== 'loadbalancing') throw new HttpError(502, `no cluster can be created: ${d.name}: ${d.message}`);
 }
 
 function checkTemplate(s: Session, id: string) {

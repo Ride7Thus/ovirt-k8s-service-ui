@@ -646,8 +646,11 @@ export interface components {
             healthy: boolean;
         };
         Dependency: {
-            /** @enum {string} */
-            name: "autoscaling" | "provider-ovn" | "engine";
+            /**
+             * @description loadbalancing is there only when it is configured. Clusters are created without it, too
+             * @enum {string}
+             */
+            name: "autoscaling" | "provider-ovn" | "engine" | "loadbalancing";
             /** @enum {string} */
             state: "Ok" | "Unavailable" | "TooOld";
             version: string | null;
@@ -979,6 +982,8 @@ export interface components {
             name: string;
             /** @description Only the VMs in the networks behind the router reach it */
             internal: boolean;
+            /** @description Who may connect, empty for everybody. null when the annotation of the Gateway cannot be read */
+            allowed_cidrs: string[] | null;
             /** @description Where its users reach it: the floating IP, or its own address when it is internal */
             address: string | null;
             /**

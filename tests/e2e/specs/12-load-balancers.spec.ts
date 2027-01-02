@@ -26,6 +26,8 @@ test.describe('Application load balancers', () => {
     const portal = page.getByTestId('balancer-portal');
     await expect(portal).toContainText('Being set up');
     await expect(portal).toContainText('Internal');
+    await expect(edge.getByTestId('balancer-allowed')).toContainText('any');
+    await expect(portal.getByTestId('balancer-allowed')).toContainText('10.0.0.0/8, 192.168.8.0/24');
     await expect(portal).toContainText('No HTTPRoute names this Gateway yet');
     await shot(page, S, '01-list');
     await page.getByTestId('balancer-example').click();
@@ -43,6 +45,11 @@ test.describe('Application load balancers', () => {
     await openApp(at(1), { scenario, locale: 'ru_RU' });
     await expect(page.getByTestId('balancer-edge')).toContainText('Куда идут запросы');
     await shot(page, S, '04-russian');
+  });
+
+  test('the service that makes them is among the others', async ({ page, openApp }) => {
+    await openApp('/service', { scenario });
+    await expect(page.getByTestId('dependency-loadbalancing')).toContainText('available');
   });
 
   test('no tab when the service makes none', async ({ page, openApp }) => {

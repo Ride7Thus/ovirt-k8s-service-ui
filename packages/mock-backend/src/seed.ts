@@ -291,6 +291,7 @@ function clusters(s: Session) {
 /** What the Gateways of `prod` have: one with a bit of everything, and one that is being made. */
 function loadBalancers(s: Session) {
   s.info.application_load_balancers = true;
+  s.info.dependencies.push({ name: 'loadbalancing', state: 'Ok', version: null, min_version: null, message: null });
   const workers = s.nodesOf(IDS.cluster(1)).filter((n) => n.node_group_id && n.kubernetes_ready).map((n) => n.name);
   const nodes = (sick?: string) => workers.map((name, i) => ({ name, healthy: !sick || i !== 1, message: sick && i === 1 ? sick : null }));
   const rule = (route: string, hostname: string | null, path: string, o: Partial<LoadBalancer['rules'][number]>): LoadBalancer['rules'][number] => ({
@@ -303,6 +304,7 @@ function loadBalancers(s: Session) {
       namespace: 'shop',
       name: 'edge',
       internal: false,
+      allowed_cidrs: [],
       address: '203.0.113.40',
       status: 'ACTIVE',
       status_reason: null,
@@ -338,6 +340,7 @@ function loadBalancers(s: Session) {
       namespace: 'intranet',
       name: 'portal',
       internal: true,
+      allowed_cidrs: ['10.0.0.0/8', '192.168.8.0/24'],
       address: '10.0.1.24',
       status: 'PENDING',
       status_reason: '1 of 2 nodes has the last change',
