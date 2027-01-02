@@ -83,6 +83,7 @@ export function UpgradeClusterDialog({ cluster, onClose }: { cluster: Cluster; o
   const options = useUpgrades(cluster);
   const [chosen, setChosen] = useState('');
   const to = options.find((o) => o.version === chosen) ?? options[0];
+  const replicas = cluster.control_plane.replicas;
   const upgrade = useApiMutation(
     async () => (await api.ovks.POST('/v1/clusters/{cluster_id}/upgrade', { params: { path: { cluster_id: cluster.id } }, body: { kubernetes_version: to.version } })).data!,
     { invalidate: [keys.clusters], success: (_a, c) => t('cluster.upgrading', { name: c.name }) },
@@ -114,8 +115,8 @@ export function UpgradeClusterDialog({ cluster, onClose }: { cluster: Cluster; o
           </FormSelect>
         </Narrow>
       </FormGroup>
-      <Alert variant="warning" isInline title={t('cluster.upgradeWarning')}>
-        {t('cluster.upgradeHelp')}
+      <Alert variant={replicas > 1 ? 'info' : 'warning'} isInline title={t(replicas > 1 ? 'cluster.upgradeWarningMany' : 'cluster.upgradeWarning')}>
+        {replicas > 1 ? t('cluster.upgradeHelpMany', { n: replicas }) : t('cluster.upgradeHelp')}
       </Alert>
     </FormModal>
   );

@@ -101,6 +101,7 @@ function RestoreDialog({ cluster, backup, onClose }: { cluster: Cluster; backup:
   const api = useApi();
   const groups = useNodeGroups(cluster.id);
   const [typed, setTyped] = useState('');
+  const replicas = cluster.control_plane.replicas;
   // the kubelet must not be newer than the API
   const newer = (groups.data ?? []).filter((g) => compareVersions(backup.kubernetes_version, g.kubernetes_version) > 0).map((g) => g.name);
   const restore = useApiMutation(
@@ -134,7 +135,7 @@ function RestoreDialog({ cluster, backup, onClose }: { cluster: Cluster; backup:
         <>
           <Alert variant="warning" isInline title={t('backup.restoreWarning')}>
             <List>
-              <ListItem>{t('backup.restoreApi')}</ListItem>
+              <ListItem>{replicas > 1 ? t('backup.restoreApiMany', { n: replicas }) : t('backup.restoreApi')}</ListItem>
               <ListItem>{t('backup.restoreNodes')}</ListItem>
               <ListItem>{t('backup.restoreVolumes')}</ListItem>
             </List>

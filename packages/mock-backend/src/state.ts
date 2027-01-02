@@ -106,7 +106,7 @@ export class Session {
       version: '1.0.0',
       commit: '80737a9',
       controller: { healthy: true },
-      control_plane_replicas: [1],
+      control_plane_replicas: [1, 3],
       thin_cluster_max_nodes: 10,
       kubernetes_versions: ['1.35', '1.36', '1.37', '1.38'],
       dependencies: [

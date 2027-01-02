@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { IDS } from '@k8s-ui/mock-backend';
 import { dialog, expect, selectByText, shot, test } from '../helpers/fixtures';
-import { injectFault, mockState, newSession } from '../helpers/mock';
+import { injectFault, mockState, newSession, tick } from '../helpers/mock';
 
 const S = '04-create-wizard';
 const KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f ops@example';
@@ -61,7 +61,8 @@ test.describe('Create cluster', () => {
 
     await next(page).click();
     await expect(page.locator('#wiz-replicas-1')).toBeChecked();
-    await expect(page.locator('#wiz-replicas-3')).toBeDisabled();
+    await expect(page.locator('#wiz-replicas-3')).toBeEnabled();
+    await expect(page.locator('#wiz-replicas-5')).toBeDisabled();
     await expect(wizard(page)).toContainText('1: thin cluster');
     await expect(wizard(page).getByRole('button', { name: 'all data is on one disk. Up to 10 workers.' })).toBeVisible();
     await page.locator('#wiz-ssh').fill(KEY);
@@ -100,6 +101,34 @@ test.describe('Create cluster', () => {
       control_plane: { replicas: 1, cpu: 2, memory_gb: 4, disk_size_gb: 40 },
     });
     expect(state.groups.find((g) => g.cluster_id === c.id)).toMatchObject({ name: 'workers', scaling: { min_size: 1, desired_size: 2, max_size: 5 } });
+  });
+
+  test('three control plane VMs, which are restored all at once', async ({ page, openApp }) => {
+    const token = await openApp('/clusters');
+    await open(page);
+    await network(page);
+    await next(page).click();
+    await page.locator('#wiz-replicas-3').check();
+    for (let i = 0; i < 2; i++) await next(page).click();
+    await create(page).click();
+    await expect(page.getByTestId('page-title')).toHaveText('web');
+    expect((await mockState(token)).clusters.find((c) => c.name === 'web')!.control_plane.replicas).toBe(3);
+    await tick(token, 20);
+    await page.reload();
+    await expect(page.getByTestId('fields').first()).toContainText('Active');
+    await page.getByTestId('tab-backups').click();
+    await page.getByTestId('backup-new').click();
+    await tick(token);
+    await page.reload();
+    const rows = page.getByTestId('list-backups').getByRole('row');
+    await expect(rows.nth(1)).toContainText('Available');
+    await rows.nth(1).click();
+    await page.getByTestId('action-restore').click();
+    await expect(dialog(page, 'backup-restore')).toContainText('All 3 control plane VMs are deleted');
+    await page.locator('#restore-name').fill('web');
+    await page.getByTestId('dialog-ok').click();
+    await page.getByTestId('tab-general').click();
+    await expect(page.getByTestId('cluster-updating')).toContainText('During a restore it does not answer');
   });
 
   test('subnets that lead nowhere cannot be chosen; another network is a warning', async ({ page, openApp }) => {

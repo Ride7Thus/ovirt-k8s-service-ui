@@ -83,7 +83,7 @@ export function Health({ cluster }: { cluster: Cluster }) {
         <StackItem>
           <Alert variant="info" isInline title={t('cluster.updating')} data-testid="cluster-updating">
             <p>{cluster.status_reason}</p>
-            <p>{t('cluster.updatingHelp')}</p>
+            <p>{t(cluster.control_plane.replicas > 1 ? 'cluster.updatingHelpMany' : 'cluster.updatingHelp')}</p>
           </Alert>
         </StackItem>
       )}
