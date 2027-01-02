@@ -106,6 +106,16 @@ function General({ cluster: c }: { cluster: Cluster }) {
             [t('cluster.os'), c.os],
             [t('cluster.endpoint'), c.endpoint ? <Copy key="e" text={c.endpoint} testId="endpoint" /> : <Muted>—</Muted>],
             [
+              t('cluster.internalEndpoint'),
+              c.internal_endpoint ? (
+                <Copy key="i" text={c.internal_endpoint} testId="internal-endpoint" />
+              ) : c.endpoint ? (
+                <Hinted text={t('cluster.noInternalEndpointHelp')}>{t('cluster.noInternalEndpoint')}</Hinted>
+              ) : (
+                <Muted>—</Muted>
+              ),
+            ],
+            [
               t('cluster.ca'),
               c.certificate_authority_data ? (
                 <Button key="ca" variant="link" isInline onClick={() => download(`${c.name}-ca.crt`, atob(c.certificate_authority_data!), 'application/x-pem-file')} data-testid="download-ca">

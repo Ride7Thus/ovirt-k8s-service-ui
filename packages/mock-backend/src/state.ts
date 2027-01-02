@@ -231,6 +231,7 @@ export class Session {
       case 'FloatingIP':
         c.resources.floating_ip_id = this.id();
         c.endpoint = 'https://203.0.113.99:6443';
+        c.internal_endpoint = `https://${c.name}-api.ovks.internal:6443`;
         break;
       case 'ControlPlaneGroup':
         c.resources.autoscaling_group_id = this.id();

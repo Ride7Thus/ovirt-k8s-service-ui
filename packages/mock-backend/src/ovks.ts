@@ -225,6 +225,7 @@ const HANDLERS: Record<string, Handler> = {
       os,
       platform_version: null,
       endpoint: null,
+      internal_endpoint: null,
       certificate_authority_data: null,
       control_plane: plane,
       network: { ...b.network, vip_subnet_id: b.network.vip_subnet_id ?? null, pod_cidr: pods, service_cidr: services },

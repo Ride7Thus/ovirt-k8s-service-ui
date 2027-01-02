@@ -96,6 +96,7 @@ function addCluster(s: Session, n: number, name: string, status: Cluster['status
     os: 'rocky-9',
     platform_version: s.versions.get(version)?.patch ?? null,
     endpoint: `https://203.0.113.${10 + n}:6443`,
+    internal_endpoint: name === 'staging' ? null : `https://${name}-api.ovks.internal:6443`,
     certificate_authority_data: CA,
     control_plane: { replicas: 1, cpu: 2, memory_gb: 4, disk_size_gb: 40 },
     network: {

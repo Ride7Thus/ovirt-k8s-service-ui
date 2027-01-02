@@ -844,6 +844,8 @@ export interface components {
             upgrade_available: boolean;
             /** @description The Kubernetes API, e.g. https://203.0.113.10:6443 */
             endpoint: string | null;
+            /** @description The Kubernetes API by name for the VMs in the network of its load balancer, e.g. https://prod-api.ovks.internal:6443. null when that network had no DNS as the cluster was created */
+            internal_endpoint?: string | null;
             /** @description The CA certificate of the cluster, PEM in base64 as in a kubeconfig */
             certificate_authority_data: string | null;
             control_plane: components["schemas"]["ControlPlane"];

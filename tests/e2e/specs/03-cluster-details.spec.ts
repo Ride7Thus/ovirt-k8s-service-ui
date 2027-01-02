@@ -17,6 +17,7 @@ test.describe('Cluster', () => {
     const fields = page.getByTestId('fields').first();
     await expect(fields).toContainText('1.37 (1.37.4)');
     await expect(fields).toContainText('rocky-9');
+    await expect(page.getByTestId('internal-endpoint')).toContainText('https://prod-api.ovks.internal:6443');
     await expect(fields).toContainText('k8s-vip-v4 — 10.0.1.0/24');
     await expect(fields).toContainText('internet');
     const short = IDS.cluster(1).slice(0, 8);
@@ -153,6 +154,7 @@ test.describe('Cluster', () => {
     await openApp(at(2));
     await expect(page.getByTestId('issue-BackupFailed')).toContainText('no space left on device');
     await expect(page.getByTestId('issue-FloatingIPMissing')).toContainText('The users cannot reach the cluster');
+    await expect(page.getByTestId('internal-endpoint')).toHaveCount(0);
     await page.getByTestId('tab-backups').click();
     await expect(page.getByTestId('list-backups')).toContainText('no space left on device');
     await shot(page, S, '11-backup-failed');
