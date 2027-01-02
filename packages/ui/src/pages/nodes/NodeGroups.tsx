@@ -4,7 +4,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import type { Cluster, KubernetesVersion, NodeGroup } from '@k8s-ui/shared';
 import { Alert } from '../../components/Alert';
 import { useApi } from '../../app/auth';
-import { keys, useApiMutation, useInfo, useNodeGroups, useNodes, useRefreshCluster, useVersions } from '../../app/data';
+import { keys, useApiMutation, useEngine, useInfo, useNodeGroups, useNodes, useRefreshCluster, useVersions } from '../../app/data';
 import { sizeText } from '../../app/format';
 import { Capacity, Muted, StatusLabel, Tag, TagChips } from '../../components/Bits';
 import { Fields } from '../../components/Details';
@@ -187,6 +187,9 @@ function GroupDialog({
   const { t } = useT();
   const api = useApi();
   const room = roomOf(useInfo().data, cluster.control_plane.replicas, others);
+  const engine = useEngine();
+  const profile = engine.data?.vnicProfiles.find((p) => p.id === cluster.network.vnic_profile_id);
+  const ovirtCluster = cluster.ovirt_cluster_id ? engine.names.get(cluster.ovirt_cluster_id) : engine.homeOf(images.find((i) => i.os === cluster.os)?.template_id);
   // the limit may come after the dialog is open: a field that is as it was follows it
   const initial = form ?? (group ? groupForm(group) : newGroup(room?.left));
   const [changed, setChanged] = useState<Partial<GroupForm>>({});
@@ -213,7 +216,7 @@ function GroupDialog({
       canSubmit={isValid(errors) && (!changes || Object.keys(changes).length > 0)}
     >
       {!group && cluster.status === 'CREATING' && <Alert variant="info" isInline isPlain title={t('group.later')} data-testid="group-later" />}
-      <GroupFields form={f} onChange={setF} errors={errors} cluster={{ os: cluster.os, images }} room={room} existing={group} />
+      <GroupFields form={f} onChange={setF} errors={errors} cluster={{ os: cluster.os, images, ovirtCluster, vnicProfile: profile && engine.profileLabel(profile) }} room={room} existing={group} />
       {changes && isResized(changes) && <Alert variant="warning" isInline title={t('group.replaces')} data-testid="group-replaces" />}
     </FormModal>
   );

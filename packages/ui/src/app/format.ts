@@ -35,6 +35,9 @@ export function sizeText(x: { cpu: number; memory_gb: number; disk_size_gb: numb
   return [t('common.vcpus', { n: x.cpu }), t('common.gib', { n: x.memory_gb }), t('common.disk', { n: x.disk_size_gb })].join(' · ');
 }
 
+/** What a cluster is called by its control plane. */
+export const clusterType = (replicas: number): MessageKey => (replicas === 1 ? 'cluster.thin' : replicas === 3 ? 'cluster.standard' : 'cluster.faultTolerant');
+
 /** "3.1 MiB", "12 MiB" */
 export function mibText(bytes: number, t: T): string {
   const n = bytes / 1024 / 1024;

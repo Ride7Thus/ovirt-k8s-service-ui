@@ -35,7 +35,7 @@ test.describe('Node groups', () => {
     await expect(page.getByRole('tooltip')).toBeVisible();
     await hint.blur();
     await expect(page.getByRole('tooltip')).toHaveCount(0);
-    await expect(d.locator('#group-os option')).toHaveText(['the one of the cluster (rocky-9)', 'debian-13 (Kubernetes 1.37.4)']);
+    await expect(d.locator('#group-os option')).toHaveText(['rocky-9 (the one of the cluster)', 'debian-13 (Kubernetes 1.37.4)']);
     await d.locator('#group-os').selectOption('debian-13');
     await expect(d).toContainText('Left for this group: 1 of the 10 workers of a thin cluster');
     await expect(d.locator('#group-max')).toHaveValue('1');

@@ -146,7 +146,9 @@ export function useEngine() {
     const of = [p.network, several && p.dataCenter].filter(Boolean).join(', ');
     return of ? `${p.name} (${of})` : p.name;
   };
-  return { ...q, names, has, profiles, profileLabel };
+  /** the name of the cluster of oVirt where the VMs from a template run when nobody says otherwise */
+  const homeOf = (template: string | undefined) => d?.templates.find((x) => x.id === template)?.cluster;
+  return { ...q, names, has, profiles, profileLabel, homeOf };
 }
 
 export function useProvider() {

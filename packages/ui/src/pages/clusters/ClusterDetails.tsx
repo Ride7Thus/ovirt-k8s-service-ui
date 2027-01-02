@@ -2,12 +2,13 @@ import { Button, Card, CardBody, CardTitle, Stack, StackItem } from '@patternfly
 import { useEffect, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import type { Cluster } from '@k8s-ui/shared';
-import { isNotFound, useBackups, useCluster, useEngine, useNodeGroups, useNodes, useProvider } from '../../app/data';
-import { download, formatTime, sizeText } from '../../app/format';
+import { isNotFound, useBackups, useCluster, useEngine, useNodeGroups, useNodes, useProvider, useVersions } from '../../app/data';
+import { clusterType, download, formatTime, sizeText } from '../../app/format';
 import { Capacity, ClusterState, Copy, Mono, Muted, TagChips, YesNo } from '../../components/Bits';
 import { DetailsPage, Fields } from '../../components/Details';
 import { addressOf, ExternalLink, target, type Target } from '../../components/External';
 import { useNotify } from '../../components/Notifications';
+import { Hinted } from '../../components/Hint';
 import { useT } from '../../i18n';
 import { NodeGroupsTab } from '../nodes/NodeGroups';
 import { NodesTab } from '../nodes/Nodes';
@@ -80,6 +81,7 @@ function General({ cluster: c }: { cluster: Cluster }) {
   const n = c.network;
   const r = c.resources;
   const profile = engine.data?.vnicProfiles.find((p) => p.id === n.vnic_profile_id);
+  const home = engine.homeOf(useVersions().data?.find((v) => v.version === c.kubernetes_version)?.images.find((i) => i.os === c.os)?.template_id);
   const made = (id: string | null, name: string | null | undefined, to: (id: string) => Target, testId: string): ReactNode =>
     id ? (
       <ExternalLink to={to(id)} id={id} testId={testId}>
@@ -113,16 +115,17 @@ function General({ cluster: c }: { cluster: Cluster }) {
                 <Muted key="ca">—</Muted>
               ),
             ],
-            [t('cluster.controlPlane'), `${c.control_plane.replicas === 1 ? `${t('cluster.thin')}, ` : ''}${c.control_plane.replicas} × ${sizeText(c.control_plane, t)}`],
+            [t('cluster.type'), t(clusterType(c.control_plane.replicas))],
+            [t('cluster.controlPlane'), `${c.control_plane.replicas} × ${sizeText(c.control_plane, t)}`],
             [t('cluster.nodes'), <Capacity key="n" ready={c.summary.nodes_ready} desired={c.summary.nodes_desired} />],
-            [t('cluster.ovirtCluster'), c.ovirt_cluster_id ? named(c.ovirt_cluster_id, engine.names.get(c.ovirt_cluster_id), target.ovirtCluster) : t('cluster.ofTemplate')],
+            [t('cluster.ovirtCluster'), c.ovirt_cluster_id ? named(c.ovirt_cluster_id, engine.names.get(c.ovirt_cluster_id), target.ovirtCluster) : home ? <ExternalLink to={target.ovirtCluster(home)}>{home}</ExternalLink> : t('cluster.ofTemplate')],
             [t('cluster.vnicProfile'), named(n.vnic_profile_id, profile?.name, () => target.vnicProfile(profile!))],
             [t('cluster.subnet'), subnet(n.subnet_id)],
-            [t('cluster.vipSubnet'), n.vip_subnet_id ? subnet(n.vip_subnet_id) : t('cluster.asNodes')],
+            [t('cluster.vipSubnet'), n.vip_subnet_id ? subnet(n.vip_subnet_id) : <>{subnet(n.subnet_id)} ({t('cluster.asNodes')})</>],
             [t('cluster.externalNetwork'), named(n.external_network_id, provider.networks.get(n.external_network_id)?.name, () => target.network(n.external_network_id))],
             [t('cluster.podCidr'), <Mono key="pc">{n.pod_cidr}</Mono>],
             [t('cluster.serviceCidr'), <Mono key="sc">{n.service_cidr}</Mono>],
-            [t('cluster.sshKeys'), c.ssh_authorized_keys.length ? <SshKeys key="ssh" keys={c.ssh_authorized_keys} /> : t('cluster.noSshKeys')],
+            [t('cluster.sshKeys'), c.ssh_authorized_keys.length ? <SshKeys key="ssh" keys={c.ssh_authorized_keys} /> : <Hinted text={t('cluster.noSshKeysHelp')}>{t('cluster.noSshKeys')}</Hinted>],
             [t('cluster.tags'), <TagChips key="t" tags={c.tags} />],
             [t('cluster.protection'), <YesNo key="p" value={c.deletion_protection} />],
             [t('common.createdAt'), formatTime(c.created_at)],

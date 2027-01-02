@@ -71,7 +71,7 @@ export function Fields({ items, columns = 2 }: { items: [string, ReactNode][]; c
   return (
     <div style={{ display: 'grid', gridTemplateColumns: `repeat(${columns}, 1fr)`, gap: 24, background: '#fff', border: '1px solid var(--ovirt-border)', padding: 16 }} data-testid="fields">
       {groups.map((g, i) => (
-        <DescriptionList key={i} isHorizontal isCompact horizontalTermWidthModifier={{ default: '20ch' }}>
+        <DescriptionList key={i} isHorizontal isCompact horizontalTermWidthModifier={{ default: '22ch' }}>
           {g.map(([k, v]) => (
             <DescriptionListGroup key={k}>
               <DescriptionListTerm>{k}</DescriptionListTerm>

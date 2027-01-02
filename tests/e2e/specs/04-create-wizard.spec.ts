@@ -48,6 +48,8 @@ test.describe('Create cluster', () => {
     await page.locator('#wiz-tags-value-0').fill('test');
     await shot(page, S, '01-details');
 
+    // the cluster of oVirt by its name, not by the template it comes from
+    await expect(page.locator('#wiz-ovirt-cluster option').first()).toHaveText('Default (default)');
     await next(page).click();
     await expect(next(page)).toBeDisabled();
     await selectByText(page.locator('#wiz-vnic'), 'k8s-nodes (k8s-nodes)');
@@ -55,13 +57,18 @@ test.describe('Create cluster', () => {
     await expect(page.getByTestId('wiz-subnets').getByRole('radio')).toHaveCount(1);
     await page.locator('#wiz-subnet-k8s-nodes-v4').check();
     await expect(page.locator('#wiz-external')).toHaveValue(IDS.network(6));
-    await expect(page.locator('#wiz-vip-subnet option')).toHaveText(['the one of the nodes', 'k8s-vip-v4 — 10.0.1.0/24 (k8s-vip)']);
+    await expect(page.locator('#wiz-vip-subnet option')).toHaveText(['k8s-nodes-v4 — 10.0.0.0/24 (the one of the nodes)', 'k8s-vip-v4 — 10.0.1.0/24 (k8s-vip)']);
     await selectByText(page.locator('#wiz-vip-subnet'), 'k8s-vip-v4');
     await shot(page, S, '02-network');
 
     await next(page).click();
     await expect(page.locator('#wiz-replicas')).toHaveValue('1');
-    await expect(page.locator('#wiz-replicas option')).toHaveText(['1: thin cluster', '3: high availability']);
+    await expect(page.locator('#wiz-replicas option')).toHaveText([
+      'Thin cluster (1 control plane node)',
+      'Standard cluster (3 control plane nodes)',
+      'Fault-tolerant cluster (5 control plane nodes), not available yet',
+    ]);
+    await expect(page.locator('#wiz-replicas option[value="5"]')).toBeDisabled();
     await expect(wizard(page).getByRole('button', { name: 'all data is on one disk. Up to 10 workers.' })).toBeVisible();
     await page.locator('#wiz-ssh').fill(KEY);
     await shot(page, S, '03-control-plane');

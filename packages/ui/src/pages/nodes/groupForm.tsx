@@ -157,8 +157,8 @@ export function GroupFields({
   form: GroupForm;
   onChange: (f: GroupForm) => void;
   errors: ReturnType<typeof groupErrors>;
-  /** what its nodes can have: the operating system of the cluster, and the images of its version */
-  cluster: { os: string; images: KubernetesVersion['images'] };
+  /** what its nodes can have: the images of the version, and what the cluster has, by name */
+  cluster: { os: string; images: KubernetesVersion['images']; ovirtCluster?: string; vnicProfile?: string };
   room: Room | null;
   existing?: NodeGroup;
 }) {
@@ -166,6 +166,7 @@ export function GroupFields({
   const engine = useEngine();
   const [advanced, setAdvanced] = useState(!!(f.ovirtCluster || f.vnicProfile));
   const set = (patch: Partial<GroupForm>) => onChange({ ...f, ...patch });
+  const asCluster = (name: string | undefined) => (name ? `${name} (${t('group.asCluster')})` : t('group.asCluster'));
   const number = (k: 'min' | 'desired' | 'max' | 'cpu' | 'memory' | 'disk', help?: string, note?: string) => (
     <NumberField id={`group-${k}`} label={t(`group.${k}`)} value={f[k]} onChange={(v) => set({ [k]: v })} error={errors[k]} help={help} note={note} isRequired isDisabled={k === 'desired' && follows(f, existing)} />
   );
@@ -178,7 +179,7 @@ export function GroupFields({
             <FormSelectOption value={f.os} label={f.os} />
           ) : (
             [
-              <FormSelectOption key="" value="" label={`${t('group.asCluster')} (${cluster.os})`} />,
+              <FormSelectOption key="" value="" label={asCluster(cluster.os)} />,
               ...cluster.images.filter((i) => i.os !== cluster.os).map((i) => <FormSelectOption key={i.os} value={i.os} label={`${i.os} (Kubernetes ${i.patch})`} />),
             ]
           )}
@@ -231,7 +232,7 @@ export function GroupFields({
         <ExpandableSection toggleText={t('common.advanced')} isExpanded={advanced} onToggle={(_e, v) => setAdvanced(v)} data-testid="group-advanced" isIndented>
           <div style={{ display: 'grid', gap: 10 }}>
             <FormGroup label={t('cluster.ovirtCluster')} fieldId="group-ovirt-cluster">
-              <ItemSelect id="group-ovirt-cluster" value={f.ovirtCluster} onChange={(ovirtCluster) => set({ ovirtCluster })} items={engine.data?.clusters ?? []} available={engine.has('clusters')} loading={engine.isLoading} empty={t('group.asCluster')} />
+              <ItemSelect id="group-ovirt-cluster" value={f.ovirtCluster} onChange={(ovirtCluster) => set({ ovirtCluster })} items={engine.data?.clusters ?? []} available={engine.has('clusters')} loading={engine.isLoading} empty={asCluster(cluster.ovirtCluster)} />
               {errors.ovirtCluster ? fieldError(errors.ovirtCluster, 'ovirt-cluster') : null}
             </FormGroup>
             <FormGroup label={t('cluster.vnicProfile')} labelIcon={hint(t('group.vnicHelp'))} fieldId="group-vnic">
@@ -242,7 +243,7 @@ export function GroupFields({
                 items={engine.profiles}
                 available={engine.has('vnicProfiles')}
                 loading={engine.isLoading}
-                empty={t('group.asCluster')}
+                empty={asCluster(cluster.vnicProfile)}
                 label={engine.profileLabel}
               />
               {errors.vnicProfile ? fieldError(errors.vnicProfile, 'vnic') : null}
