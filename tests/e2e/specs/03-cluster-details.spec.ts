@@ -152,6 +152,7 @@ test.describe('Cluster', () => {
   test('a cluster that cannot be backed up', async ({ page, openApp }) => {
     await openApp(at(2));
     await expect(page.getByTestId('issue-BackupFailed')).toContainText('no space left on device');
+    await expect(page.getByTestId('issue-FloatingIPMissing')).toContainText('The users cannot reach the cluster');
     await page.getByTestId('tab-backups').click();
     await expect(page.getByTestId('list-backups')).toContainText('no space left on device');
     await shot(page, S, '11-backup-failed');

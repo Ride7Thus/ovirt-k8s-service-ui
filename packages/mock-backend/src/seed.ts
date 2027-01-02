@@ -251,6 +251,10 @@ function clusters(s: Session) {
   staging.health.issues = [issue('BackupFailed', `The cluster is not backed up: ${full}`)];
   s.event(staging.id, 'BackupFailed', staging.health.issues[0].message, { warning: true, time: ago(2 * 60) });
 
+  staging.health.issues.unshift(issue('FloatingIPMissing',
+    'The cluster works, but its users cannot reach it: the floating IP 203.0.113.12 is gone. Create it again with the same address, ' +
+    `for the port of the load balancer ovks-${staging.id.slice(0, 8)}-api and with the description "ovks:cluster-id=${staging.id}"`));
+
   const billing = addCluster(s, 3, 'billing', 'UPDATING', 40 * DAY, { kubernetes_version: '1.36', status_reason: 'The new control plane node is not ready yet' });
   billing.health.issues = [issue('CertificateExpiring', 'The certificate of the Kubernetes API is valid until 2027-01-10', billing.id)];
   s.volumes.set(billing.id, 2);

@@ -261,7 +261,7 @@ export interface paths {
         put?: never;
         /**
          * Go back to a backup
-         * @description The control plane VM is replaced by one with the data of the backup, on a new disk, and with the version of Kubernetes of then. Everything that was changed in the cluster since is lost; the data on persistent volumes is not touched. It also ends an upgrade that does not come to an end. The Kubernetes API does not answer for some minutes meanwhile. 409 when a node group is newer than the backup.
+         * @description The control plane VM is replaced by one with the data of the backup, on a new disk, and with the version of Kubernetes of then. Of three VMs all are deleted first; then one starts from the backup and two others join it. Everything that was changed in the cluster since is lost; the data on persistent volumes is not touched. It also ends an upgrade that does not come to an end. The Kubernetes API does not answer for some minutes meanwhile. 409 when a node group is newer than the backup.
          */
         post: operations["restoreCluster"];
         delete?: never;
@@ -425,7 +425,7 @@ export interface paths {
         put?: never;
         /**
          * The data for the disk of a control plane node, as `etcdutl snapshot restore` takes it
-         * @description For the node that got a `data_disk` with a `snapshot`, and only until it is ready.
+         * @description For the node that got a `snapshot`, and only until it is ready.
          */
         post: operations["getSnapshot"];
         delete?: never;
@@ -875,7 +875,7 @@ export interface components {
          * @description Later versions add codes; show one you do not know as it is.
          * @enum {string}
          */
-        HealthIssueCode: "NodeBootstrapTimeout" | "NodeIdentityRejected" | "ApiUnreachable" | "ControlPlaneUnhealthy" | "EtcdQuorumLost" | "EtcdMemberUnhealthy" | "AutoscalingUnavailable" | "LoadBalancerError" | "CertificateExpiring" | "BackupFailed";
+        HealthIssueCode: "NodeBootstrapTimeout" | "NodeIdentityRejected" | "ApiUnreachable" | "FloatingIPMissing" | "ControlPlaneUnhealthy" | "EtcdQuorumLost" | "EtcdMemberUnhealthy" | "AutoscalingUnavailable" | "LoadBalancerError" | "CertificateExpiring" | "BackupFailed";
         /** @description The nodes are those of the control plane and the workers */
         ClusterSummary: {
             /** Format: int32 */
@@ -1133,8 +1133,16 @@ export interface components {
             bootstrap_key: components["schemas"]["BootstrapKey"];
         };
         BootstrapConfig: {
-            /** @enum {string} */
-            action: "init" | "join-control-plane" | "join";
+            /**
+             * Format: uuid
+             * @description A control plane node connects to the service with it, which reaches the API of the cluster this way
+             */
+            cluster_id: string;
+            /**
+             * @description `restore` is `init` with the data of `snapshot`
+             * @enum {string}
+             */
+            action: "init" | "restore" | "join-control-plane" | "join";
             node_name: string;
             /** @description ovirt://<VM id>, the providerID of the kubelet */
             provider_id: string;
@@ -1146,6 +1154,7 @@ export interface components {
             /** @description What replaces `hosts` once kubeadm is done; empty when they stay */
             hosts_after: components["schemas"]["HostsEntry"][];
             data_disk?: components["schemas"]["DataDisk"];
+            snapshot?: components["schemas"]["DataSnapshot"];
         };
         /** @description A disk of the VM to mount before kubeadm runs. The data on it is of the cluster, not of the VM. */
         DataDisk: {
@@ -1163,7 +1172,7 @@ export interface components {
             may_be_empty: boolean;
             snapshot?: components["schemas"]["DataSnapshot"];
         };
-        /** @description What the data on the disk is made from, once. A disk that has it already is used as it is. */
+        /** @description What the data of etcd is made from, once. A disk that has it already is used as it is. It is in `data_disk`, or beside it for a control plane of several nodes, whose data is on the disks of the VMs. */
         DataSnapshot: {
             /** Format: uuid */
             id: string;
