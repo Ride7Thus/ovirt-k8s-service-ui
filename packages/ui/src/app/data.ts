@@ -12,6 +12,7 @@ import {
   type EngineVnicProfile,
   type Info,
   type KubernetesVersion,
+  type LoadBalancer,
   type Node,
   type NodeGroup,
   type ProviderCatalog,
@@ -87,6 +88,18 @@ export function useNodes(cluster: string) {
 export function useBackups(cluster: string) {
   const api = useApi();
   return useList<Backup[]>([...keys.clusters, cluster, 'backups'], async () => (await api.ovks.GET('/v1/clusters/{cluster_id}/backups', { params: { path: { cluster_id: cluster } } })).data!);
+}
+
+/** The application load balancers of a cluster; only asked for when the service makes any. */
+export function useLoadBalancers(cluster: string) {
+  const api = useApi();
+  const enabled = useInfo().data?.application_load_balancers ?? false;
+  const list = useList<LoadBalancer[]>(
+    [...keys.clusters, cluster, 'load-balancers'],
+    async () => (await api.ovks.GET('/v1/clusters/{cluster_id}/load-balancers', { params: { path: { cluster_id: cluster } } })).data!,
+    enabled,
+  );
+  return { enabled, ...list };
 }
 
 /** The last events of all clusters, the newest first; twice as often as the lists. */

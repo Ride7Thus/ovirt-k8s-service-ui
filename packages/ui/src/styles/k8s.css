@@ -128,3 +128,40 @@
   flex-shrink: 0;
   align-items: center;
 }
+
+/* the application load balancers of a cluster */
+.k8s-balancer {
+  background: #fff;
+  border: 1px solid var(--ovirt-border);
+  padding: 12px 16px;
+}
+.k8s-balancer > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.k8s-balancer h2 {
+  font-size: 14px;
+  font-weight: 600;
+}
+.k8s-balancer h3 {
+  margin: 16px 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.k8s-balancer .pf-v5-c-alert {
+  margin-top: 8px;
+}
+.k8s-balancer-address {
+  margin-left: auto;
+}
+.k8s-balancer-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+.k8s-example {
+  max-width: 720px;
+  margin: 16px auto 0;
+  text-align: left;
+}

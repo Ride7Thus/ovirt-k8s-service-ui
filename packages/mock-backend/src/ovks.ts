@@ -296,6 +296,7 @@ const HANDLERS: Record<string, Handler> = {
     const id = clusterOf(s, c).id;
     return ok(s.backups.filter((b) => b.cluster_id === id).map(backupView).reverse());
   },
+  listLoadBalancers: (s, c) => ok(s.loadBalancers.get(clusterOf(s, c).id) ?? []),
   createBackup: (s, c) => {
     const row = clusterOf(s, c);
     if (row.status === 'DELETING') throw new HttpError(409, 'The cluster is being deleted');
