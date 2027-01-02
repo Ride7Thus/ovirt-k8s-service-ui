@@ -60,10 +60,8 @@ test.describe('Create cluster', () => {
     await shot(page, S, '02-network');
 
     await next(page).click();
-    await expect(page.locator('#wiz-replicas-1')).toBeChecked();
-    await expect(page.locator('#wiz-replicas-3')).toBeEnabled();
-    await expect(page.locator('#wiz-replicas-5')).toBeDisabled();
-    await expect(wizard(page)).toContainText('1: thin cluster');
+    await expect(page.locator('#wiz-replicas')).toHaveValue('1');
+    await expect(page.locator('#wiz-replicas option')).toHaveText(['1: thin cluster', '3: high availability']);
     await expect(wizard(page).getByRole('button', { name: 'all data is on one disk. Up to 10 workers.' })).toBeVisible();
     await page.locator('#wiz-ssh').fill(KEY);
     await shot(page, S, '03-control-plane');
@@ -108,7 +106,7 @@ test.describe('Create cluster', () => {
     await open(page);
     await network(page);
     await next(page).click();
-    await page.locator('#wiz-replicas-3').check();
+    await page.locator('#wiz-replicas').selectOption('3');
     for (let i = 0; i < 2; i++) await next(page).click();
     await create(page).click();
     await expect(page.getByTestId('page-title')).toHaveText('web');

@@ -145,6 +145,9 @@ export function CreateClusterWizard({ onClose, onCreated }: { onClose: () => voi
   const chosen = available.find((v) => v.version === version);
   const os = f.os || chosen?.default_os || '';
   const supported = info.data?.control_plane_replicas ?? [1];
+  const replicas = REPLICAS.filter((n) => supported.includes(n));
+  const replicasText = (n: number) => t(n === 1 ? 'wizard.thin' : 'wizard.available', { n });
+  const replicasHelp = (n: number) => (n === 1 ? t('wizard.thinHelp', { n: info.data?.thin_cluster_max_nodes ?? '…' }) : t('wizard.replicasMany', { n: (n - 1) / 2 }));
   const profile = engine.data?.vnicProfiles.find((p) => p.id === f.vnic);
   const subnet = provider.subnets.get(f.subnet);
   const vipSubnet = provider.subnets.get(f.vipSubnet);
@@ -411,20 +414,14 @@ export function CreateClusterWizard({ onClose, onCreated }: { onClose: () => voi
 
   const plane = (
     <>
-      <FormGroup label={t('wizard.replicas')} fieldId="wiz-replicas" role="radiogroup">
-        {REPLICAS.map((n) => (
-          <Hinted key={n} text={!supported.includes(n) ? undefined : n === 1 ? t('wizard.thinHelp', { n: info.data?.thin_cluster_max_nodes ?? '…' }) : t('wizard.replicasMany', { n: (n - 1) / 2 })}>
-            <Radio
-              id={`wiz-replicas-${n}`}
-              name="wiz-replicas"
-              label={t(n === 1 ? 'wizard.thin' : 'wizard.available', { n })}
-              description={supported.includes(n) ? undefined : t('wizard.replicasLater')}
-              isDisabled={!supported.includes(n)}
-              isChecked={f.replicas === n}
-              onChange={() => set({ replicas: n })}
-            />
-          </Hinted>
-        ))}
+      <FormGroup label={t('wizard.replicas')} labelIcon={hint(replicas.map((n) => `${replicasText(n)}. ${replicasHelp(n)}`).join(' '))} fieldId="wiz-replicas">
+        <Narrow width={240}>
+          <FormSelect id="wiz-replicas" value={f.replicas} onChange={(_e, v) => set({ replicas: Number(v) as ClusterForm['replicas'] })}>
+            {replicas.map((n) => (
+              <FormSelectOption key={n} value={n} label={replicasText(n)} />
+            ))}
+          </FormSelect>
+        </Narrow>
         {errorOf('replicas')}
       </FormGroup>
       <NumberField id="wiz-cpu" label={t('group.cpu')} value={f.cpu} onChange={(cpu) => set({ cpu })} error={refused.cpu ?? wrong.cpu} isRequired />
