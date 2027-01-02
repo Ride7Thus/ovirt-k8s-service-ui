@@ -5,7 +5,7 @@
 // next step of everything that is on its way, as the controller of the
 // service would. So tests and screenshots are the same every time; `make dev`
 // ticks every few seconds.
-import type { Backup, Cluster, ClusterEvent, ClusterStep, EngineItem, Info, KubernetesVersion, Node, NodeGroup } from '@k8s-ui/shared';
+import type { Backup, Cluster, ClusterEvent, ClusterStep, EngineItem, Info, KubernetesVersion, LoadBalancer, Node, NodeGroup } from '@k8s-ui/shared';
 
 /** Also the clock of the pages in the tests (tests/e2e/helpers/fixtures.ts). */
 export const NOW = '2026-12-28T12:00:00Z';
@@ -81,6 +81,8 @@ export class Session {
   nodes: NodeRow[] = [];
   /** oldest first */
   backups: BackupRow[] = [];
+  /** the application load balancers by the id of their cluster */
+  readonly loadBalancers = new Map<string, LoadBalancer[]>();
   /** the backup a cluster goes back to, and the VM that has the data before */
   readonly restoring = new Map<string, { backup: string; vm?: string }>();
   /** oldest first */
@@ -109,6 +111,7 @@ export class Session {
       control_plane_replicas: [1, 3],
       thin_cluster_max_nodes: 10,
       kubernetes_versions: ['1.35', '1.36', '1.37', '1.38'],
+      application_load_balancers: false,
       dependencies: [
         { name: 'autoscaling', state: 'Ok', version: '2.1.1', min_version: '2.1.1', message: null },
         { name: 'provider-ovn', state: 'Ok', version: null, min_version: null, message: null },

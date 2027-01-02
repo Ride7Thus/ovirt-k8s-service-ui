@@ -51,7 +51,7 @@ creation, a deletion or a change of size takes one step per
 `POST /__mock/sessions/<token>/tick` (`make dev` ticks every 4 s).
 
 Each test gets its own session (`POST /__mock/sessions` with a scenario:
-`default`, `empty`, `no-versions`, `old-autoscaling`, `unavailable`), and
+`default`, `empty`, `no-versions`, `old-autoscaling`, `unavailable`, `load-balancers`), and
 `/expire` ends one. Faults are injected per operation with
 `POST /__mock/sessions/<token>/faults`: `ovks:<operationId>`,
 `engine:<list>` and `provider:<list>`, for example `engine:listTemplates`,

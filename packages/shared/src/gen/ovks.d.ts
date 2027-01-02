@@ -248,6 +248,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/clusters/{cluster_id}/load-balancers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cluster_id: components["parameters"]["ClusterId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The application load balancers of a cluster
+         * @description One for each Gateway of the class `ovirt-alb` in the cluster, by namespace and name. It shows what the service has seen last, about once a minute. They are made and changed in the cluster, not here. Empty as long as `application_load_balancers` of `GET /v1/info` is false.
+         */
+        get: operations["listLoadBalancers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/clusters/{cluster_id}/restore": {
         parameters: {
             query?: never;
@@ -616,14 +638,19 @@ export interface components {
             thin_cluster_max_nodes: number;
             /** @description The minor versions this version of the service supports. The catalog takes no others */
             kubernetes_versions: components["schemas"]["MinorVersion"][];
+            /** @description A Gateway in a cluster gets an application load balancer */
+            application_load_balancers: boolean;
         };
         ControllerInfo: {
             /** @description A controller is active and works through the clusters */
             healthy: boolean;
         };
         Dependency: {
-            /** @enum {string} */
-            name: "autoscaling" | "provider-ovn" | "engine";
+            /**
+             * @description loadbalancing is there only when it is configured. Clusters are created without it, too
+             * @enum {string}
+             */
+            name: "autoscaling" | "provider-ovn" | "engine" | "loadbalancing";
             /** @enum {string} */
             state: "Ok" | "Unavailable" | "TooOld";
             version: string | null;
@@ -944,6 +971,108 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             finished_at: string | null;
+        };
+        /** @description The application load balancer of a Gateway */
+        LoadBalancer: {
+            /** @description The one in ovirt-loadbalancing-provider; null before it is made */
+            id: string | null;
+            /** @description Of the Gateway */
+            namespace: string;
+            /** @description Of the Gateway */
+            name: string;
+            /** @description Only the VMs in the networks behind the router reach it */
+            internal: boolean;
+            /** @description Who may connect, empty for everybody. null when the annotation of the Gateway cannot be read */
+            allowed_cidrs: string[] | null;
+            /** @description Where its users reach it: the floating IP, or its own address when it is internal */
+            address: string | null;
+            /**
+             * @description PENDING until it has the last change of the objects in the cluster
+             * @enum {string}
+             */
+            status: "PENDING" | "ACTIVE" | "FAILED";
+            /** @description Why it is not ACTIVE */
+            status_reason: string | null;
+            listeners: components["schemas"]["LoadBalancerListener"][];
+            /** @description The HTTPRoute objects that name the Gateway */
+            routes: components["schemas"]["LoadBalancerRoute"][];
+            /** @description What becomes of a request, the first rule that fits */
+            rules: components["schemas"]["LoadBalancerRule"][];
+            /** @description Where requests go to */
+            services: components["schemas"]["LoadBalancerService"][];
+        };
+        LoadBalancerListener: {
+            name: string;
+            /** @example HTTPS */
+            protocol: string;
+            /** Format: int32 */
+            port: number;
+            /** @description null: every name */
+            hostname: string | null;
+            /**
+             * Format: int32
+             * @description How many HTTPRoute objects it has
+             */
+            routes: number;
+            /** @description Why it does not work */
+            problem: string | null;
+            certificates: components["schemas"]["LoadBalancerCertificate"][];
+        };
+        LoadBalancerCertificate: {
+            /** @description Of its Secret in the namespace of the Gateway */
+            name: string;
+            hostnames: string[];
+            /** Format: date-time */
+            not_after: string;
+        };
+        LoadBalancerRoute: {
+            namespace: string;
+            name: string;
+            hostnames: string[];
+            /** @description What is wrong with it: some or all of its requests are not served */
+            problem: string | null;
+        };
+        /** @description One of `services`, `redirect` and `respond` */
+        LoadBalancerRule: {
+            /** @description <namespace>/<name> of the HTTPRoute */
+            route: string;
+            ports: number[];
+            /** @description null: every name */
+            hostname: string | null;
+            path: string;
+            /** @description false: all paths below it too */
+            path_exact: boolean;
+            /** @description null: all of them */
+            method: string | null;
+            services: components["schemas"]["LoadBalancerTarget"][];
+            /** @description The address it is sent to, as `https://{host}{path}` */
+            redirect: string | null;
+            /**
+             * Format: int32
+             * @description The HTTP status it is answered with
+             */
+            respond: number | null;
+        };
+        LoadBalancerTarget: {
+            /** @description The `name` of one of the `services` */
+            service: string;
+            /**
+             * Format: int32
+             * @description Its part of the requests
+             */
+            weight: number;
+        };
+        LoadBalancerService: {
+            /** @description <namespace>/<name>:<port> of the Service */
+            name: string;
+            nodes: components["schemas"]["LoadBalancerNode"][];
+        };
+        LoadBalancerNode: {
+            name: string;
+            /** @description It gets requests */
+            healthy: boolean;
+            /** @description Why not */
+            message: string | null;
         };
         ClusterRestore: {
             /** Format: uuid */
@@ -1927,6 +2056,33 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["OtherError"];
+        };
+    };
+    listLoadBalancers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cluster_id: components["parameters"]["ClusterId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoadBalancer"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             422: components["responses"]["Invalid"];
             default: components["responses"]["OtherError"];
         };

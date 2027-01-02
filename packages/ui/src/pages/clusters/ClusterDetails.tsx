@@ -2,7 +2,7 @@ import { Button, Card, CardBody, CardTitle, Stack, StackItem } from '@patternfly
 import { useEffect, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import type { Cluster } from '@k8s-ui/shared';
-import { isNotFound, useBackups, useCluster, useEngine, useNodeGroups, useNodes, useProvider, useVersions } from '../../app/data';
+import { isNotFound, useBackups, useCluster, useEngine, useLoadBalancers, useNodeGroups, useNodes, useProvider, useVersions } from '../../app/data';
 import { clusterType, download, formatTime, sizeText } from '../../app/format';
 import { Capacity, ClusterState, Copy, Mono, Muted, TagChips, YesNo } from '../../components/Bits';
 import { DetailsPage, Fields } from '../../components/Details';
@@ -16,6 +16,7 @@ import { BackupsTab } from './Backups';
 import { ClusterButtons, ClusterDialogs, type ClusterDialogKind } from './Clusters';
 import { EventsTab } from './Events';
 import { Health } from './Health';
+import { LoadBalancersTab } from './LoadBalancers';
 
 export function ClusterDetails() {
   const { t } = useT();
@@ -26,6 +27,7 @@ export function ClusterDetails() {
   const groups = useNodeGroups(id);
   const nodes = useNodes(id);
   const backups = useBackups(id);
+  const balancers = useLoadBalancers(id);
   const [dialog, setDialog] = useState<ClusterDialogKind | null>(null);
   const c = cluster.data;
 
@@ -57,6 +59,7 @@ export function ClusterDetails() {
                 { key: 'general', title: t('common.general'), content: <General cluster={c} /> },
                 { key: 'node-groups', title: `${t('cluster.tabGroups')} (${groups.data?.length ?? '…'})`, content: <NodeGroupsTab cluster={c} /> },
                 { key: 'nodes', title: `${t('cluster.tabNodes')} (${nodes.data?.length ?? '…'})`, content: <NodesTab cluster={c} /> },
+                ...(balancers.enabled ? [{ key: 'load-balancers', title: `${t('cluster.tabBalancers')} (${balancers.data?.length ?? '…'})`, content: <LoadBalancersTab cluster={c} /> }] : []),
                 { key: 'backups', title: `${t('cluster.tabBackups')} (${backups.data?.length ?? '…'})`, content: <BackupsTab cluster={c} /> },
                 { key: 'events', title: t('cluster.tabEvents'), content: <EventsTab cluster={c} /> },
               ]

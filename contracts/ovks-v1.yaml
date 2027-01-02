@@ -463,6 +463,31 @@ paths:
         '422': {$ref: '#/components/responses/Invalid'}
         default: {$ref: '#/components/responses/OtherError'}
 
+  /v1/clusters/{cluster_id}/load-balancers:
+    parameters:
+      - {$ref: '#/components/parameters/ClusterId'}
+    get:
+      tags: [clusters]
+      summary: The application load balancers of a cluster
+      description: >-
+        One for each Gateway of the class `ovirt-alb` in the cluster, by namespace and name. It shows what the
+        service has seen last, about once a minute. They are made and changed in the cluster, not here. Empty
+        as long as `application_load_balancers` of `GET /v1/info` is false.
+      operationId: listLoadBalancers
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/LoadBalancer'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/OtherError'}
+
   /v1/clusters/{cluster_id}/restore:
     parameters:
       - {$ref: '#/components/parameters/ClusterId'}
@@ -1147,7 +1172,7 @@ components:
     # ---- service
     Info:
       type: object
-      required: [version, commit, controller, dependencies, control_plane_replicas, thin_cluster_max_nodes, kubernetes_versions]
+      required: [version, commit, controller, dependencies, control_plane_replicas, thin_cluster_max_nodes, kubernetes_versions, application_load_balancers]
       properties:
         version: {type: string}
         commit: {type: string}
@@ -1169,6 +1194,9 @@ components:
           type: array
           description: The minor versions this version of the service supports. The catalog takes no others
           items: {$ref: '#/components/schemas/MinorVersion'}
+        application_load_balancers:
+          type: boolean
+          description: A Gateway in a cluster gets an application load balancer
     ControllerInfo:
       type: object
       required: [healthy]
@@ -1182,7 +1210,8 @@ components:
       properties:
         name:
           type: string
-          enum: [autoscaling, provider-ovn, engine]
+          enum: [autoscaling, provider-ovn, engine, loadbalancing]
+          description: loadbalancing is there only when it is configured. Clusters are created without it, too
         state:
           type: string
           enum: [Ok, Unavailable, TooOld]
@@ -1608,6 +1637,113 @@ components:
         user: {type: string, nullable: true, description: Who has asked for it}
         created_at: {type: string, format: date-time}
         finished_at: {type: string, format: date-time, nullable: true}
+    LoadBalancer:
+      type: object
+      description: The application load balancer of a Gateway
+      required: [id, namespace, name, internal, allowed_cidrs, address, status, status_reason, listeners, routes, rules, services]
+      properties:
+        id: {type: string, nullable: true, description: The one in ovirt-loadbalancing-provider; null before it is made}
+        namespace: {type: string, description: Of the Gateway}
+        name: {type: string, description: Of the Gateway}
+        internal: {type: boolean, description: Only the VMs in the networks behind the router reach it}
+        allowed_cidrs:
+          type: array
+          nullable: true
+          description: Who may connect, empty for everybody. null when the annotation of the Gateway cannot be read
+          items: {type: string, example: 203.0.113.0/24}
+        address: {type: string, nullable: true, description: 'Where its users reach it: the floating IP, or its own address when it is internal'}
+        status:
+          type: string
+          x-go-type-name: LoadBalancerStatus
+          description: PENDING until it has the last change of the objects in the cluster
+          enum: [PENDING, ACTIVE, FAILED]
+        status_reason: {type: string, nullable: true, description: Why it is not ACTIVE}
+        listeners:
+          type: array
+          items: {$ref: '#/components/schemas/LoadBalancerListener'}
+        routes:
+          type: array
+          description: The HTTPRoute objects that name the Gateway
+          items: {$ref: '#/components/schemas/LoadBalancerRoute'}
+        rules:
+          type: array
+          description: What becomes of a request, the first rule that fits
+          items: {$ref: '#/components/schemas/LoadBalancerRule'}
+        services:
+          type: array
+          description: Where requests go to
+          items: {$ref: '#/components/schemas/LoadBalancerService'}
+    LoadBalancerListener:
+      type: object
+      required: [name, protocol, port, hostname, routes, problem, certificates]
+      properties:
+        name: {type: string}
+        protocol: {type: string, example: HTTPS}
+        port: {type: integer, format: int32}
+        hostname: {type: string, nullable: true, description: 'null: every name'}
+        routes: {type: integer, format: int32, description: How many HTTPRoute objects it has}
+        problem: {type: string, nullable: true, description: Why it does not work}
+        certificates:
+          type: array
+          items: {$ref: '#/components/schemas/LoadBalancerCertificate'}
+    LoadBalancerCertificate:
+      type: object
+      required: [name, hostnames, not_after]
+      properties:
+        name: {type: string, description: Of its Secret in the namespace of the Gateway}
+        hostnames:
+          type: array
+          items: {type: string}
+        not_after: {type: string, format: date-time}
+    LoadBalancerRoute:
+      type: object
+      required: [namespace, name, hostnames, problem]
+      properties:
+        namespace: {type: string}
+        name: {type: string}
+        hostnames:
+          type: array
+          items: {type: string}
+        problem: {type: string, nullable: true, description: 'What is wrong with it: some or all of its requests are not served'}
+    LoadBalancerRule:
+      type: object
+      description: One of `services`, `redirect` and `respond`
+      required: [route, ports, hostname, path, path_exact, method, services, redirect, respond]
+      properties:
+        route: {type: string, description: '<namespace>/<name> of the HTTPRoute'}
+        ports:
+          type: array
+          items: {type: integer, format: int32}
+        hostname: {type: string, nullable: true, description: 'null: every name'}
+        path: {type: string}
+        path_exact: {type: boolean, description: 'false: all paths below it too'}
+        method: {type: string, nullable: true, description: 'null: all of them'}
+        services:
+          type: array
+          items: {$ref: '#/components/schemas/LoadBalancerTarget'}
+        redirect: {type: string, nullable: true, description: 'The address it is sent to, as `https://{host}{path}`'}
+        respond: {type: integer, format: int32, nullable: true, description: The HTTP status it is answered with}
+    LoadBalancerTarget:
+      type: object
+      required: [service, weight]
+      properties:
+        service: {type: string, description: 'The `name` of one of the `services`'}
+        weight: {type: integer, format: int32, description: Its part of the requests}
+    LoadBalancerService:
+      type: object
+      required: [name, nodes]
+      properties:
+        name: {type: string, description: '<namespace>/<name>:<port> of the Service'}
+        nodes:
+          type: array
+          items: {$ref: '#/components/schemas/LoadBalancerNode'}
+    LoadBalancerNode:
+      type: object
+      required: [name, healthy, message]
+      properties:
+        name: {type: string}
+        healthy: {type: boolean, description: It gets requests}
+        message: {type: string, nullable: true, description: Why not}
     ClusterRestore:
       type: object
       additionalProperties: false

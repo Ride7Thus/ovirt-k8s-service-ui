@@ -3,7 +3,7 @@ import type { Cluster, ClusterEvent, KubernetesVersion, Node, NodeGroup } from '
 
 export const MOCK_URL = 'http://127.0.0.1:9000';
 
-export type Scenario = 'default' | 'empty' | 'no-versions' | 'old-autoscaling' | 'unavailable';
+export type Scenario = 'default' | 'empty' | 'no-versions' | 'old-autoscaling' | 'unavailable' | 'load-balancers';
 
 export async function newSession(scenario: Scenario = 'default'): Promise<string> {
   const r = await fetch(`${MOCK_URL}/__mock/sessions`, {

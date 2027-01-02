@@ -1,9 +1,9 @@
 // What a session starts with. `default` has a cluster in every status, with
 // problems and without, a DEGRADED node group and a node of every kind.
-import type { Backup, Cluster, ClusterStep, HealthIssue, Node, NodeGroup } from '@k8s-ui/shared';
+import type { Backup, Cluster, ClusterStep, HealthIssue, LoadBalancer, Node, NodeGroup } from '@k8s-ui/shared';
 import { NOW, STEPS, nameOf, withDefault, type BackupRow, type Session, type ClusterRow } from './state';
 
-export const SCENARIOS = ['default', 'empty', 'no-versions', 'old-autoscaling', 'unavailable'] as const;
+export const SCENARIOS = ['default', 'empty', 'no-versions', 'old-autoscaling', 'unavailable', 'load-balancers'] as const;
 export type Scenario = (typeof SCENARIOS)[number];
 
 /** Seconds before NOW. */
@@ -288,6 +288,70 @@ function clusters(s: Session) {
   s.event(demo.id, 'ClusterDeleting', 'The deletion of the cluster was asked for', { user: true, time: ago(3) });
 }
 
+/** What the Gateways of `prod` have: one with a bit of everything, and one that is being made. */
+function loadBalancers(s: Session) {
+  s.info.application_load_balancers = true;
+  s.info.dependencies.push({ name: 'loadbalancing', state: 'Ok', version: null, min_version: null, message: null });
+  const workers = s.nodesOf(IDS.cluster(1)).filter((n) => n.node_group_id && n.kubernetes_ready).map((n) => n.name);
+  const nodes = (sick?: string) => workers.map((name, i) => ({ name, healthy: !sick || i !== 1, message: sick && i === 1 ? sick : null }));
+  const rule = (route: string, hostname: string | null, path: string, o: Partial<LoadBalancer['rules'][number]>): LoadBalancer['rules'][number] => ({
+    route, ports: [443], hostname, path, path_exact: false, method: null, services: [], redirect: null, respond: null, ...o,
+  });
+  const days = (n: number) => ago(-n * DAY);
+  s.loadBalancers.set(IDS.cluster(1), [
+    {
+      id: IDS.other(701),
+      namespace: 'shop',
+      name: 'edge',
+      internal: false,
+      allowed_cidrs: [],
+      address: '203.0.113.40',
+      status: 'ACTIVE',
+      status_reason: null,
+      listeners: [
+        { name: 'http', protocol: 'HTTP', port: 80, hostname: null, routes: 1, problem: null, certificates: [] },
+        { name: 'shop', protocol: 'HTTPS', port: 443, hostname: '*.example.com', routes: 3, problem: null, certificates: [{ name: 'wildcard-tls', hostnames: ['*.example.com', 'example.com'], not_after: days(74) }] },
+        { name: 'partners', protocol: 'HTTPS', port: 443, hostname: 'api.example.org', routes: 1, problem: null, certificates: [{ name: 'partners-tls', hostnames: ['api.example.org'], not_after: days(9) }] },
+        { name: 'old', protocol: 'HTTPS', port: 8443, hostname: null, routes: 0, problem: 'There is no Secret old-tls', certificates: [] },
+      ],
+      routes: [
+        { namespace: 'shop', name: 'to-https', hostnames: [], problem: null },
+        { namespace: 'shop', name: 'site', hostnames: ['shop.example.com'], problem: null },
+        { namespace: 'shop', name: 'partners', hostnames: ['api.example.org'], problem: null },
+        { namespace: 'shop', name: 'reports', hostnames: ['reports.example.com'], problem: 'The Service reports needs the type NodePort: the load balancer reaches the pods through the nodes' },
+        { namespace: 'shop', name: 'legacy', hostnames: ['legacy.example.com'], problem: 'The filter RequestMirror is not supported' },
+      ],
+      rules: [
+        rule('shop/site', 'shop.example.com', '/health', { path_exact: true, respond: null, services: [{ service: 'shop/web:80', weight: 1 }] }),
+        rule('shop/site', 'shop.example.com', '/api', { services: [{ service: 'shop/api:8080', weight: 9 }, { service: 'shop/api-next:8080', weight: 1 }] }),
+        rule('shop/site', 'shop.example.com', '/', { services: [{ service: 'shop/web:80', weight: 1 }] }),
+        rule('shop/reports', 'reports.example.com', '/', { respond: 500 }),
+        rule('shop/partners', 'api.example.org', '/v1', { method: 'POST', services: [{ service: 'shop/api:8080', weight: 1 }] }),
+        rule('shop/to-https', null, '/', { ports: [80], redirect: 'https://{host}{path}' }),
+      ],
+      services: [
+        { name: 'shop/api-next:8080', nodes: nodes('connection refused') },
+        { name: 'shop/api:8080', nodes: nodes() },
+        { name: 'shop/web:80', nodes: nodes() },
+      ],
+    },
+    {
+      id: IDS.other(702),
+      namespace: 'intranet',
+      name: 'portal',
+      internal: true,
+      allowed_cidrs: ['10.0.0.0/8', '192.168.8.0/24'],
+      address: '10.0.1.24',
+      status: 'PENDING',
+      status_reason: '1 of 2 nodes has the last change',
+      listeners: [{ name: 'http', protocol: 'HTTP', port: 80, hostname: null, routes: 0, problem: null, certificates: [] }],
+      routes: [],
+      rules: [],
+      services: [],
+    },
+  ]);
+}
+
 export function seed(s: Session, scenario: string) {
   engineAndProvider(s);
   if (scenario !== 'no-versions') {
@@ -307,4 +371,5 @@ export function seed(s: Session, scenario: string) {
     s.info.controller.healthy = false;
   }
   if (scenario !== 'empty' && scenario !== 'no-versions') clusters(s);
+  if (scenario === 'load-balancers') loadBalancers(s);
 }

@@ -23,6 +23,7 @@ export type Kubeconfig = S['Kubeconfig'];
 export type Node = S['Node'];
 export type ClusterEvent = S['Event'];
 export type Backup = S['Backup'];
+export type LoadBalancer = S['LoadBalancer'];
 export type ClusterRestore = S['ClusterRestore'];
 export type NodeGroup = S['NodeGroup'];
 export type NodeGroupCreate = S['NodeGroupCreate'];
